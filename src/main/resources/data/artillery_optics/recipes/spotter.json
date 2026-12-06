@@ -1,0 +1,17 @@
+{
+  "type": "create:mechanical_crafting",
+  "acceptMirrored": false,
+  "key": {
+    "O": { "item": "artillery_optics:optical_assembly" },
+    "C": { "item": "minecraft:compass" },
+    "M": { "item": "minecraft:map" },
+    "S": { "item": "artillery_optics:surveying_mechanism" },
+    "K": { "item": "create:copper_casing" }
+  },
+  "pattern": [
+    "OC",
+    "MS",
+    "K "
+  ],
+  "result": { "item": "artillery_optics:spotter" }
+}

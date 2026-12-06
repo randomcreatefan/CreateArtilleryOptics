@@ -1,0 +1,16 @@
+{
+  "type": "create:sequenced_assembly",
+  "ingredient": { "item": "create:brass_sheet" },
+  "transitional_item": { "item": "artillery_optics:incomplete_optical_assembly" },
+  "sequence": [
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_optical_assembly" }, { "item": "minecraft:glass_pane" } ], "results": [ { "item": "artillery_optics:incomplete_optical_assembly" } ] },
+    { "type": "create:pressing", "ingredients": [ { "item": "artillery_optics:incomplete_optical_assembly" } ], "results": [ { "item": "artillery_optics:incomplete_optical_assembly" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_optical_assembly" }, { "item": "minecraft:amethyst_shard" } ], "results": [ { "item": "artillery_optics:incomplete_optical_assembly" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_optical_assembly" }, { "item": "minecraft:glass_pane" } ], "results": [ { "item": "artillery_optics:incomplete_optical_assembly" } ] },
+    { "type": "create:pressing", "ingredients": [ { "item": "artillery_optics:incomplete_optical_assembly" } ], "results": [ { "item": "artillery_optics:incomplete_optical_assembly" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_optical_assembly" }, { "item": "create:copper_sheet" } ], "results": [ { "item": "artillery_optics:incomplete_optical_assembly" } ] },
+    { "type": "create:pressing", "ingredients": [ { "item": "artillery_optics:incomplete_optical_assembly" } ], "results": [ { "item": "artillery_optics:incomplete_optical_assembly" } ] }
+  ],
+  "results": [ { "item": "artillery_optics:optical_assembly" } ],
+  "loops": 1
+}

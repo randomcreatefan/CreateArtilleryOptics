@@ -1,0 +1,21 @@
+{
+  "type": "create:mechanical_crafting",
+  "acceptMirrored": false,
+  "key": {
+    "R": { "item": "minecraft:redstone" },
+    "B": { "item": "create:brass_sheet" },
+    "O": { "item": "artillery_optics:optical_assembly" },
+    "K": { "item": "create:brass_casing" },
+    "V": { "item": "artillery_optics:surveying_mechanism" },
+    "T": { "item": "create:electron_tube" },
+    "C": { "item": "artillery_optics:control_assembly" }
+  },
+  "pattern": [
+    "RBOBR",
+    " KVK ",
+    " TCT ",
+    " B B ",
+    " R R "
+  ],
+  "result": { "item": "artillery_optics:artillery_sight" }
+}

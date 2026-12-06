@@ -1,0 +1,19 @@
+{
+  "item.artillery_optics.artillery_sight": "Designator",
+  "item.artillery_optics.heavens_fury": "Heaven's Fury",
+  "item.artillery_optics.coordinator": "Artillery Coordinator",
+  "item.artillery_optics.spotter": "Spotter",
+  "item.artillery_optics.punch_card": "Punch Card",
+  "item.artillery_optics.ascension_core": "Ascension Core",
+  "item.artillery_optics.control_assembly": "Control Assembly",
+  "item.artillery_optics.optical_assembly": "Optical Assembly",
+  "item.artillery_optics.surveying_mechanism": "Surveying Mechanism",
+  "item.artillery_optics.incomplete_optical_assembly": "Incomplete Optical Assembly",
+  "item.artillery_optics.incomplete_surveying_mechanism": "Incomplete Surveying Mechanism",
+  "item.artillery_optics.incomplete_control_assembly": "Incomplete Control Assembly",
+  "key.artillery_optics.probe": "Launch probe salvo (while holding the Designator)",
+  "key.artillery_optics.target": "Solve the rangefinder point as a target (sight overlay)",
+  "key.artillery_optics.cursor": "Free or grab the mouse cursor (sight overlay)",
+  "itemGroup.artillery_optics": "Artillery Optics",
+  "category.artillery_optics": "Artillery Optics"
+}

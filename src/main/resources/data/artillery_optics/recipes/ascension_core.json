@@ -1,0 +1,17 @@
+{
+  "type": "create:mechanical_crafting",
+  "acceptMirrored": false,
+  "key": {
+    "S": { "item": "create:sturdy_sheet" },
+    "N": { "item": "minecraft:nether_star" },
+    "O": { "item": "artillery_optics:optical_assembly" },
+    "V": { "item": "artillery_optics:surveying_mechanism" },
+    "C": { "item": "artillery_optics:control_assembly" }
+  },
+  "pattern": [
+    " S ",
+    "SNS",
+    "OVC"
+  ],
+  "result": { "item": "artillery_optics:ascension_core" }
+}

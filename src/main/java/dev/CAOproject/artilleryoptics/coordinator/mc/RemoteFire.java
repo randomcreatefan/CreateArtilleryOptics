@@ -1,0 +1,62 @@
+package dev.CAOproject.artilleryoptics.coordinator.mc;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+
+import dev.CAOproject.artilleryoptics.integration.cbc.CbcBridge;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.BlockPos;
+import rbasamoyai.createbigcannons.cannon_control.cannon_mount.CannonMountBlock;
+import rbasamoyai.createbigcannons.cannon_control.cannon_mount.CannonMountBlockEntity;
+
+/**
+ * Game mechanics only: fires a Create Big Cannons mount the same way a redstone pulse on its fire input does.
+ * CBC 5.8.2 {@code CannonMountBlockEntity.onRedstoneUpdate(assemblyNow, assemblyPrev, fireNow, firePrev, signal)}: a change between
+ * fireNow and firePrev is a fire edge, which CBC forwards to the contraption together with its own checks. Nothing is bypassed:
+ * an unloaded, unassembled or not-running mount simply refuses here. The pulse is released a few ticks later, like a real signal.
+ */
+public final class RemoteFire {
+    private static final int PULSE_TICKS = 4;
+    private static final int SIGNAL = 15;
+
+    private record Release(Identifier dimension, BlockPos pos, int[] ticksLeft) {}
+
+    private static final List<Release> RELEASES = new ArrayList<>();
+
+    private RemoteFire() {}
+
+    public static void register() {
+        ServerTickEvents.END_SERVER_TICK.register(RemoteFire::tick);
+    }
+
+    /** Presses the fire input of this mount. Returns null when the pulse was sent, otherwise why not. */
+    public static String press(ServerWorld world, CannonMountBlockEntity mount) {
+        if (!CbcBridge.isAssembledBigCannon(mount) || !mount.isRunning()) return "That cannon is not assembled and running.";
+        if (mount.getCachedState().get(CannonMountBlock.FIRE_POWERED)) return "That mount's fire input is already powered.";
+        BlockPos pos = mount.getPos();
+        // Assembly flags equal (running both times): CBC leaves assembly alone and only handles the fire edge.
+        mount.onRedstoneUpdate(true, true, true, false, SIGNAL);
+        RELEASES.add(new Release(world.getRegistryKey().getValue(), pos, new int[] {PULSE_TICKS}));
+        return null;
+    }
+
+    private static void tick(MinecraftServer server) {
+        if (RELEASES.isEmpty()) return;
+        for (Iterator<Release> it = RELEASES.iterator(); it.hasNext();) {
+            Release r = it.next();
+            if (--r.ticksLeft()[0] > 0) continue;
+            it.remove();
+            ServerWorld world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, r.dimension()));
+            if (world == null || !world.isChunkLoaded(r.pos().getX() >> 4, r.pos().getZ() >> 4)) continue;
+            if (world.getBlockEntity(r.pos()) instanceof CannonMountBlockEntity mount && mount.getCachedState().get(CannonMountBlock.FIRE_POWERED)) {
+                mount.onRedstoneUpdate(mount.isRunning(), mount.isRunning(), false, true, 0);
+            }
+        }
+    }
+}

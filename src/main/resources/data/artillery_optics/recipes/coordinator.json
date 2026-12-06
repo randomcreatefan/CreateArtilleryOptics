@@ -1,0 +1,18 @@
+{
+  "type": "create:mechanical_crafting",
+  "acceptMirrored": false,
+  "key": {
+    "R": { "item": "minecraft:redstone" },
+    "C": { "item": "artillery_optics:control_assembly" },
+    "T": { "item": "create:electron_tube" },
+    "M": { "item": "minecraft:map" },
+    "K": { "item": "create:brass_casing" },
+    "V": { "item": "artillery_optics:surveying_mechanism" }
+  },
+  "pattern": [
+    "RCR",
+    "TMK",
+    " V "
+  ],
+  "result": { "item": "artillery_optics:coordinator" }
+}

@@ -1,0 +1,15 @@
+{
+  "type": "create:sequenced_assembly",
+  "ingredient": { "item": "create:brass_sheet" },
+  "transitional_item": { "item": "artillery_optics:incomplete_surveying_mechanism" },
+  "sequence": [
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_surveying_mechanism" }, { "item": "create:electron_tube" } ], "results": [ { "item": "artillery_optics:incomplete_surveying_mechanism" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_surveying_mechanism" }, { "item": "minecraft:redstone" } ], "results": [ { "item": "artillery_optics:incomplete_surveying_mechanism" } ] },
+    { "type": "create:pressing", "ingredients": [ { "item": "artillery_optics:incomplete_surveying_mechanism" } ], "results": [ { "item": "artillery_optics:incomplete_surveying_mechanism" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_surveying_mechanism" }, { "item": "create:precision_mechanism" } ], "results": [ { "item": "artillery_optics:incomplete_surveying_mechanism" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_surveying_mechanism" }, { "item": "create:brass_sheet" } ], "results": [ { "item": "artillery_optics:incomplete_surveying_mechanism" } ] },
+    { "type": "create:pressing", "ingredients": [ { "item": "artillery_optics:incomplete_surveying_mechanism" } ], "results": [ { "item": "artillery_optics:incomplete_surveying_mechanism" } ] }
+  ],
+  "results": [ { "item": "artillery_optics:surveying_mechanism" } ],
+  "loops": 1
+}

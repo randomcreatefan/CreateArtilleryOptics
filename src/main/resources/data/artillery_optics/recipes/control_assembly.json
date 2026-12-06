@@ -1,0 +1,17 @@
+{
+  "type": "create:sequenced_assembly",
+  "ingredient": { "item": "create:brass_casing" },
+  "transitional_item": { "item": "artillery_optics:incomplete_control_assembly" },
+  "sequence": [
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_control_assembly" }, { "item": "create:electron_tube" } ], "results": [ { "item": "artillery_optics:incomplete_control_assembly" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_control_assembly" }, { "item": "minecraft:redstone" } ], "results": [ { "item": "artillery_optics:incomplete_control_assembly" } ] },
+    { "type": "create:pressing", "ingredients": [ { "item": "artillery_optics:incomplete_control_assembly" } ], "results": [ { "item": "artillery_optics:incomplete_control_assembly" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_control_assembly" }, { "item": "create:electron_tube" } ], "results": [ { "item": "artillery_optics:incomplete_control_assembly" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_control_assembly" }, { "item": "minecraft:redstone" } ], "results": [ { "item": "artillery_optics:incomplete_control_assembly" } ] },
+    { "type": "create:pressing", "ingredients": [ { "item": "artillery_optics:incomplete_control_assembly" } ], "results": [ { "item": "artillery_optics:incomplete_control_assembly" } ] },
+    { "type": "create:deploying", "ingredients": [ { "item": "artillery_optics:incomplete_control_assembly" }, { "item": "create:precision_mechanism" } ], "results": [ { "item": "artillery_optics:incomplete_control_assembly" } ] },
+    { "type": "create:pressing", "ingredients": [ { "item": "artillery_optics:incomplete_control_assembly" } ], "results": [ { "item": "artillery_optics:incomplete_control_assembly" } ] }
+  ],
+  "results": [ { "item": "artillery_optics:control_assembly" } ],
+  "loops": 1
+}
