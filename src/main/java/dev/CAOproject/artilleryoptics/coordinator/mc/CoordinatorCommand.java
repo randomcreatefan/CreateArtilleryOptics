@@ -1,3 +1,5 @@
+// Artillery Optics: hobby Minecraft 1.20.1 (Fabric) mod, addon for Create Big Cannons.
+// Cannons, targets, probes and firing solutions here are in-game blocks, entities and coordinates only.
 package dev.CAOproject.artilleryoptics.coordinator.mc;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -89,6 +91,13 @@ public final class CoordinatorCommand {
                                     .then(CommandManager.literal("high").executes(ctx -> aim(ctx, true)))
                                     .then(CommandManager.literal("fire")
                                         .then(CommandManager.literal("confirm").executes(ctx -> aimFire(ctx)))))))))
+                .then(CommandManager.literal("volley")
+                    .then(CommandManager.literal("stop").executes(CoordinatorCommand::volleyStop))
+                    .then(volleyBranch("simultaneous", PunchCard.Timing.SIMULTANEOUS_FIRE))
+                    .then(volleyBranch("impact", PunchCard.Timing.SYNCHRONIZED_IMPACT)))
+                .then(CommandManager.literal("target")
+                    .then(CommandManager.argument("number", IntegerArgumentType.integer(1))
+                        .then(CommandManager.argument("coords", StringArgumentType.greedyString()).executes(CoordinatorCommand::designate))))
                 .then(CommandManager.literal("fire")
                     .then(CommandManager.argument("number", IntegerArgumentType.integer(1))
                         .then(CommandManager.literal("confirm").executes(CoordinatorCommand::fireNow))))
@@ -101,6 +110,46 @@ public final class CoordinatorCommand {
                         .then(CommandManager.literal("confirm").executes(CoordinatorCommand::cardFire))))
                 .then(CommandManager.literal("remove")
                     .then(CommandManager.argument("number", IntegerArgumentType.integer(1)).executes(CoordinatorCommand::remove)))));
+    }
+
+    /** {@code volley <mode> <x> <z> <numbers...> confirm}, for example {@code volley impact 120 -40 1 2 3 confirm}. */
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<ServerCommandSource> volleyBranch(String name, PunchCard.Timing timing) {
+        return CommandManager.literal(name)
+            .then(CommandManager.argument("x", IntegerArgumentType.integer())
+                .then(CommandManager.argument("z", IntegerArgumentType.integer())
+                    .then(CommandManager.argument("cannons", StringArgumentType.greedyString()).executes(ctx -> volley(ctx, timing)))));
+    }
+
+    private static int volley(CommandContext<ServerCommandSource> ctx, PunchCard.Timing timing) {
+        ServerPlayerEntity player = ctx.getSource().getPlayer();
+        if (player == null) return 0;
+        Coordinator coordinator = target(ctx, player);
+        if (coordinator == null) return 0;
+        String[] parts = StringArgumentType.getString(ctx, "cannons").trim().split("\\s+");
+        if (parts.length < 2 || !parts[parts.length - 1].equals("confirm")) return say(ctx, "Give cannon numbers, then confirm.");
+        List<CoordinatorService.View> views = CoordinatorService.views(player.getServer(), coordinator);
+        List<CannonIdentity> cannons = new java.util.ArrayList<>();
+        for (int i = 0; i < parts.length - 1; i++) {
+            int number;
+            try {
+                number = Integer.parseInt(parts[i]);
+            } catch (NumberFormatException e) {
+                return say(ctx, "Not a cannon number: " + parts[i]);
+            }
+            if (number < 1 || number > views.size()) return say(ctx, "No registration number " + number + ".");
+            cannons.add(views.get(number - 1).registration().cannon());
+        }
+        if (new java.util.HashSet<>(cannons).size() != cannons.size()) return say(ctx, "A cannon is listed twice.");
+        String coords = IntegerArgumentType.getInteger(ctx, "x") + " " + IntegerArgumentType.getInteger(ctx, "z");
+        return say(ctx, VolleyService.start(player, coordinator, cannons, coords, timing));
+    }
+
+    private static int volleyStop(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity player = ctx.getSource().getPlayer();
+        if (player == null) return 0;
+        Coordinator coordinator = target(ctx, player);
+        if (coordinator == null) return 0;
+        return say(ctx, VolleyService.stop(coordinator.id()) ? "Volley stopped." : "No volley running.");
     }
 
     private static ItemStack held(ServerPlayerEntity player) {
@@ -354,6 +403,20 @@ public final class CoordinatorCommand {
         if (cannon == null) return 0;
         return say(ctx, RotationService.order(player, coordinator, cannon, DoubleArgumentType.getDouble(ctx, "x"),
             DoubleArgumentType.getDouble(ctx, "y"), DoubleArgumentType.getDouble(ctx, "z"), false, true));
+    }
+
+    /** {@code coordinator target <number> <x z | x y z>}: surface height from recorded terrain, arc chosen by clearance, then turn. Never fires. */
+    private static int designate(CommandContext<ServerCommandSource> ctx) {
+        ServerPlayerEntity player = ctx.getSource().getPlayer();
+        if (player == null) return 0;
+        Coordinator coordinator = target(ctx, player);
+        if (coordinator == null) return 0;
+        CannonIdentity cannon = registered(ctx, player, coordinator);
+        if (cannon == null) return 0;
+        TargetService.Plan plan = TargetService.plan(player.getServer(), coordinator, cannon, StringArgumentType.getString(ctx, "coords"));
+        say(ctx, plan.message());
+        if (!plan.ok()) return 0;
+        return say(ctx, RotationService.order(player, coordinator, cannon, plan.x(), plan.y(), plan.z(), plan.high()));
     }
 
     /** {@code coordinator fire <number> confirm}: fire that registered cannon now, where it points. */

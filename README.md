@@ -1,4 +1,4 @@
-# Artillery Optics
+# Artillery Opticsi
 
 **A standalone artillery sight and virtual reconnaissance addon for Create Big Cannons.**
 
@@ -14,6 +14,8 @@ It is designed around the mechanics of Minecraft: blocks, items, block coordinat
 > It is not a commercial product, a professional software package, or the result of a dedicated development team. Mistakes happen. Things break. Documentation gets forgotten. Sometimes the code works for reasons nobody fully understands.
 >
 > **Please don't judge too harshly. I'm doing my best.**
+> For more info on disclaimers, please read [`DISCLAIMER.md`](disclaimer.md)
+> For more details on the madness, please read [`pleasereadthisseriouslyipromiseitsworthitiwrotethiswhilesleepdeprived.md`](pleasereadthisseriouslyipromiseitsworthitiwrotethiswhilesleepdeprived.md)
 
 ---
 

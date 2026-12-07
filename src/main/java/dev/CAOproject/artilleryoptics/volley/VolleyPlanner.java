@@ -1,3 +1,5 @@
+// Artillery Optics: hobby Minecraft 1.20.1 (Fabric) mod, addon for Create Big Cannons.
+// Cannons, targets, probes and firing solutions here are in-game blocks, entities and coordinates only.
 package dev.CAOproject.artilleryoptics.volley;
 
 import java.util.ArrayList;
@@ -15,7 +17,7 @@ import dev.CAOproject.artilleryoptics.punchcard.PunchCard;
  *
  * Rules: a cannon appears at most once; a cannon that is not ready is never scheduled and its command is never queued; an unverifiable
  * state counts as not ready; the plan is volatile (nothing here is persisted); and one cannon failing either aborts the whole volley
- * (ABORT_ALL, the default) or only itself (SKIP_FAILED). CBC's own firing checks are not replaced: this only decides WHEN to ask.
+ * (ABORT_ALL) or only itself (SKIP_FAILED, the default in volley.json). CBC's own firing checks are not replaced: this only decides WHEN to ask.
  */
 public final class VolleyPlanner {
     /** Fastest and slowest shell speed relative to nominal, from the recorded 7.84 and 8.50 against 8.00. */

@@ -1,3 +1,5 @@
+// Artillery Optics: hobby Minecraft 1.20.1 (Fabric) mod, addon for Create Big Cannons.
+// Cannons, targets, probes and firing solutions here are in-game blocks, entities and coordinates only.
 package dev.CAOproject.artilleryoptics.client;
 
 import dev.CAOproject.artilleryoptics.coordinator.mc.CoordinatorNetworking;
@@ -12,6 +14,13 @@ public final class CoordinatorClient {
 
     public static void requestMap() {
         ClientPlayNetworking.send(CoordinatorNetworking.OPEN_MAP, PacketByteBufs.create());
+    }
+
+    public static void pickTarget(int x, int z) {
+        var buf = PacketByteBufs.create();
+        buf.writeInt(x);
+        buf.writeInt(z);
+        ClientPlayNetworking.send(CoordinatorNetworking.TARGET_PICK, buf);
     }
 
     public static void init() {

@@ -1,3 +1,5 @@
+// Artillery Optics: hobby Minecraft 1.20.1 (Fabric) mod, addon for Create Big Cannons.
+// Cannons, targets, probes and firing solutions here are in-game blocks, entities and coordinates only.
 package dev.CAOproject.artilleryoptics.coordinator.mc;
 
 import java.util.HashMap;
@@ -19,6 +21,7 @@ import dev.CAOproject.artilleryoptics.solution.FiringSolution;
 import dev.CAOproject.artilleryoptics.solution.FiringSolver;
 import dev.CAOproject.artilleryoptics.solution.SolutionFormat;
 import dev.CAOproject.artilleryoptics.solution.SolveResult;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
@@ -49,7 +52,7 @@ public final class RotationService {
         Identifier dimension;
         BlockPos pos;
         double tx, ty, tz;
-        boolean high, fireOnArrival;
+        boolean high, fireOnArrival, holds;
         double bearing, elevation, minElevation, maxElevation;
         final AxisCalibration yaw = new AxisCalibration();
         final AxisCalibration pitch = new AxisCalibration();
@@ -64,9 +67,15 @@ public final class RotationService {
 
     public static void register() {
         ServerTickEvents.END_SERVER_TICK.register(RotationService::tick);
+        // Orders are static: without this they would carry over into the next world opened in the same game session.
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> ORDERS.clear());
     }
 
     public static int activeOrders() { return ORDERS.size(); }
+
+    public static boolean hasOrder(CannonIdentity cannon) {
+        return ORDERS.values().stream().anyMatch(o -> o.cannon.equals(cannon.format()));
+    }
 
     public static List<String> describe() {
         return ORDERS.values().stream().map(o -> String.format("%s: %s target %.1f, %.1f, %.1f (%s), aiming at bearing %.1f elevation %.2f, %d ticks",
@@ -82,6 +91,11 @@ public final class RotationService {
                 o.high ? dev.CAOproject.artilleryoptics.punchcard.PunchCard.Branch.HIGH : dev.CAOproject.artilleryoptics.punchcard.PunchCard.Branch.LOW));
         }
         return out;
+    }
+
+    /** A volley's order is kept, not cancelled, while its cannon cannot be reached. */
+    static void holdWhileUnavailable(CannonIdentity cannon) {
+        ORDERS.values().stream().filter(o -> o.cannon.equals(cannon.format())).forEach(o -> o.holds = true);
     }
 
     /** Stops the order on a cannon; returns whether there was one. */
@@ -163,6 +177,7 @@ public final class RotationService {
         for (Iterator<Order> it = ORDERS.values().iterator(); it.hasNext();) {
             Order o = it.next();
             if (!cfg.enabled()) { it.remove(); continue; }
+            if (o.holds && VolleyService.mustWait(server, o.identity)) continue;
             ServerWorld world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, o.dimension));
             if (world == null || !world.isChunkLoaded(o.pos.getX() >> 4, o.pos.getZ() >> 4)
                 || !(world.getBlockEntity(o.pos) instanceof CannonMountBlockEntity mount) || !CbcBridge.isAssembledBigCannon(mount)) {

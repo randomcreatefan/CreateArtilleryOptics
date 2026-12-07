@@ -1,3 +1,5 @@
+// Artillery Optics: hobby Minecraft 1.20.1 (Fabric) mod, addon for Create Big Cannons.
+// Cannons, targets, probes and firing solutions here are in-game blocks, entities and coordinates only.
 package dev.CAOproject.artilleryoptics.coordinator.mc;
 
 import java.util.ArrayList;
@@ -33,6 +35,7 @@ public final class RemoteFire {
 
     public static void register() {
         ServerTickEvents.END_SERVER_TICK.register(RemoteFire::tick);
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server -> RELEASES.clear());
     }
 
     /** Presses the fire input of this mount. Returns null when the pulse was sent, otherwise why not. */
@@ -51,9 +54,10 @@ public final class RemoteFire {
         for (Iterator<Release> it = RELEASES.iterator(); it.hasNext();) {
             Release r = it.next();
             if (--r.ticksLeft()[0] > 0) continue;
-            it.remove();
             ServerWorld world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, r.dimension()));
-            if (world == null || !world.isChunkLoaded(r.pos().getX() >> 4, r.pos().getZ() >> 4)) continue;
+            if (world != null && !world.isChunkLoaded(r.pos().getX() >> 4, r.pos().getZ() >> 4)) continue; // retry once loaded
+            it.remove();
+            if (world == null) continue;
             if (world.getBlockEntity(r.pos()) instanceof CannonMountBlockEntity mount && mount.getCachedState().get(CannonMountBlock.FIRE_POWERED)) {
                 mount.onRedstoneUpdate(mount.isRunning(), mount.isRunning(), false, true, 0);
             }

@@ -1,3 +1,5 @@
+// Artillery Optics: hobby Minecraft 1.20.1 (Fabric) mod, addon for Create Big Cannons.
+// Cannons, targets, probes and firing solutions here are in-game blocks, entities and coordinates only.
 package dev.CAOproject.artilleryoptics.coordinator.mc;
 
 import java.util.ArrayList;
@@ -48,6 +50,11 @@ public final class CoordinatorMapService {
     public static void register() {
         ServerPlayNetworking.registerGlobalReceiver(CoordinatorNetworking.OPEN_MAP,
             (server, player, handler, buf, responseSender) -> server.execute(() -> open(player)));
+        ServerPlayNetworking.registerGlobalReceiver(CoordinatorNetworking.TARGET_PICK, (server, player, handler, buf, responseSender) -> {
+            int x = buf.readInt();
+            int z = buf.readInt();
+            server.execute(() -> pick(player, x, z));
+        });
     }
 
     private static ItemStack heldCoordinator(ServerPlayerEntity player) {
@@ -70,6 +77,22 @@ public final class CoordinatorMapService {
         PacketByteBuf buf = PacketByteBufs.create();
         build(player, coordinator).write(buf);
         ServerPlayNetworking.send(player, CoordinatorNetworking.MAP_DATA, buf);
+    }
+
+    /** Reports, per registered cannon in this dimension, what designating that column would give. */
+    private static void pick(ServerPlayerEntity player, int x, int z) {
+        ItemStack stack = heldCoordinator(player);
+        if (stack == null) return;
+        Coordinator coordinator = CoordinatorService.resolve(player, stack).coordinator();
+        if (!CoordinatorStore.get(player.getServer()).registry().canUse(coordinator.id(), player.getUuid(), CoordinatorService.operator(player))) return;
+        String dimension = CannonIdentityService.dimensionOf(player.getServerWorld());
+        player.sendMessage(Text.literal("Target " + x + " " + z + " (turn with: /artilleryoptics coordinator target <number> " + x + " " + z + ")"), false);
+        for (CoordinatorService.View view : CoordinatorService.views(player.getServer(), coordinator)) {
+            CannonIdentity c = view.registration().cannon();
+            if (!c.dimension().equals(dimension) || view.stale() || view.state() == CannonState.INVALID) continue;
+            TargetService.Plan plan = TargetService.plan(player.getServer(), coordinator, c, x + " " + z);
+            player.sendMessage(Text.literal((view.index() + 1) + ". " + plan.message()), false);
+        }
     }
 
     static MapData build(ServerPlayerEntity player, Coordinator coordinator) {

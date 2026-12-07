@@ -1,3 +1,5 @@
+// Artillery Optics: hobby Minecraft 1.20.1 (Fabric) mod, addon for Create Big Cannons.
+// Cannons, targets, probes and firing solutions here are in-game blocks, entities and coordinates only.
 package dev.CAOproject.artilleryoptics.client;
 
 import java.util.ArrayList;
@@ -53,6 +55,10 @@ public final class CoordinatorMapScreen extends Screen {
     private final List<ButtonWidget> layerButtons = new ArrayList<>();
     private boolean fitted;
     private int ticks;
+
+    private boolean picked;
+    private int pickedX;
+    private int pickedZ;
 
     public CoordinatorMapScreen(MapData data) {
         super(Text.literal("Coordinator map"));
@@ -146,6 +152,13 @@ public final class CoordinatorMapScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (super.mouseClicked(mouseX, mouseY, button)) return true;
+        if (button == 1 && inMap(mouseX, mouseY)) {
+            pickedX = (int) Math.floor(view.toWorldX(mouseX - mapX()));
+            pickedZ = (int) Math.floor(view.toWorldZ(mouseY - mapY()));
+            picked = true;
+            CoordinatorClient.pickTarget(pickedX, pickedZ);
+            return true;
+        }
         if (button == 0 && inMap(mouseX, mouseY)) {
             List<double[]> points = new ArrayList<>();
             for (MapData.Cannon c : data.cannons()) points.add(new double[] {view.toScreenX(c.x() + 0.5), view.toScreenY(c.z() + 0.5)});
@@ -196,6 +209,14 @@ public final class CoordinatorMapScreen extends Screen {
         ctx.disableScissor();
 
         drawSidePanel(ctx, font, mx + mw + 6, my, SIDE_PANEL, mh);
+        if (picked) {
+            int px = mx + (int) Math.round(view.toScreenX(pickedX + 0.5));
+            int py = my + (int) Math.round(view.toScreenY(pickedZ + 0.5));
+            if (inMap(px, py)) {
+                ctx.fill(px - 4, py, px + 5, py + 1, 0xFFFFFFFF);
+                ctx.fill(px, py - 4, px + 1, py + 5, 0xFFFFFFFF);
+            }
+        }
         String cursor = inMap(mouseX, mouseY)
             ? String.format("CURSOR  X %s  Z %s  %s", CoordFormat.of(view.toWorldX(mouseX - mx)), CoordFormat.of(view.toWorldZ(mouseY - my)),
                 GridRef.of(view.toWorldX(mouseX - mx), view.toWorldZ(mouseY - my))) : "CURSOR  --";

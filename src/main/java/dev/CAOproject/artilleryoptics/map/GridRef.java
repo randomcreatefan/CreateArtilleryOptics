@@ -1,3 +1,5 @@
+// Artillery Optics: hobby Minecraft 1.20.1 (Fabric) mod, addon for Create Big Cannons.
+// Cannons, targets, probes and firing solutions here are in-game blocks, entities and coordinates only.
 package dev.CAOproject.artilleryoptics.map;
 
 /** World-wide grid references: 100 x 100 block cells, written X<cell> Z<cell>, with M for minus (cell -1 reads M1). */
