@@ -1,4 +1,4 @@
-# Artillery Opticsi
+# Artillery Optics
 
 **A standalone artillery sight and virtual reconnaissance addon for Create Big Cannons.**
 
