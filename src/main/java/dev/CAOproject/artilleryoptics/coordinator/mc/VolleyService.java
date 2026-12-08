@@ -33,7 +33,8 @@ import rbasamoyai.createbigcannons.cannon_control.cannon_mount.CannonMountBlockE
  * Coordinated volleys (M12): turn every selected cannon, check that each arrived, then fire on VolleyPlanner's schedule.
  * By default (SKIP_FAILED) a cannon that fails a check is left out and the rest carry on; with ABORT_ALL (volley.json) any failure
  * stops everything not yet fired. A confirmed volley does not depend on who ordered it: logging off, losing access or the Coordinator
- * vanishing do not stop it. It waits (clock paused) while nobody is online or a remaining cannon is not loaded. One volley per Coordinator, never saved: a server shutdown drops it. NOT compiled or tested through Loom yet.
+ * vanishing do not stop it. The clock pauses only while nobody is
+ * online. An unloaded cannon never holds up the others: they keep their timing and it fires late, once it is back and on target. One volley per Coordinator, never saved: a server shutdown drops it. NOT compiled or tested through Loom yet.
  */
 public final class VolleyService {
     private static final double ON_TARGET_DEGREES = 0.5;
@@ -114,6 +115,13 @@ public final class VolleyService {
         return true;
     }
 
+    /** Operator escape hatch: stops every volley, including one whose Coordinator is gone. Returns how many. */
+    static int stopAll() {
+        List<String> ids = List.copyOf(VOLLEYS.keySet());
+        ids.forEach(VolleyService::stop);
+        return ids.size();
+    }
+
     private static CannonMountBlockEntity mountOf(MinecraftServer server, CannonIdentity c) {
         Identifier dimension = Identifier.tryParse(c.dimension());
         ServerWorld world = dimension == null ? null : server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimension));
@@ -186,15 +194,16 @@ public final class VolleyService {
     private static void tick(MinecraftServer server) {
         for (Iterator<Volley> volleys = VOLLEYS.values().iterator(); volleys.hasNext();) {
             Volley v = volleys.next();
-            // The whole volley clock pauses, so the spacing between shots is kept.
-            if (v.members.stream().anyMatch(m -> mustWait(server, m.cannon()))) continue;
+            if (server.getPlayerManager().getPlayerList().isEmpty()) continue; // affects everyone alike, so spacing is kept
             String abort = null;
-            if (!v.firing) {
-                boolean turning = v.members.stream().anyMatch(m -> RotationService.hasOrder(m.cannon()));
+            // Only reachable cannons count towards starting the clock.
+            if (!v.firing && v.members.stream().anyMatch(m -> !mustWait(server, m.cannon()))) {
+                boolean turning = v.members.stream().anyMatch(m -> !mustWait(server, m.cannon()) && RotationService.hasOrder(m.cannon()));
                 if (!turning || ++v.ticks > MAX_AIM_TICKS) {
                     // Preflight everyone before the first shot.
                     for (Iterator<Member> it = v.members.iterator(); abort == null && it.hasNext();) {
                         Member m = it.next();
+                        if (mustWait(server, m.cannon())) continue; // checked when it fires
                         String why = RotationService.hasOrder(m.cannon()) ? m.cannon().format() + " took too long to aim"
                             : !registered(server, v, m) ? m.cannon().format() + " was removed from the Coordinator" : check(server, m);
                         if (why != null) abort = fail(server, v, it, m, why);
@@ -206,7 +215,8 @@ public final class VolleyService {
             if (abort == null && v.firing) {
                 for (Iterator<Member> it = v.members.iterator(); abort == null && it.hasNext();) {
                     Member m = it.next();
-                    if (m.fireTick() != v.ticks) continue;
+                    if (m.fireTick() > v.ticks || mustWait(server, m.cannon())) continue;
+                    if (RotationService.hasOrder(m.cannon())) continue; // came back late and is still turning
                     String why = !registered(server, v, m) ? m.cannon().format() + " was removed from the Coordinator" : check(server, m);
                     if (why == null) {
                         CannonMountBlockEntity mount = mountOf(server, m.cannon());
@@ -215,6 +225,7 @@ public final class VolleyService {
                     }
                     if (why == null) {
                         v.fired++;
+                        if (v.ticks > m.fireTick()) tell(server, v, m.cannon().format() + " fired " + (v.ticks - m.fireTick()) + " ticks late.");
                         it.remove();
                     } else {
                         abort = fail(server, v, it, m, why);

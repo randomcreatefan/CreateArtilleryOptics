@@ -106,4 +106,6 @@ Volley wiring (M12, Minecraft-facing, uncompiled): `coordinator volley <simultan
 
 Volley abort policy (decided): default SKIP_FAILED (an unavailable cannon is left out), `config/artillery_optics/volley.json` `abort_policy` can be ABORT_ALL. An unreadable value gives ABORT_ALL. Read once per game session. Punch card firing does not go through the volley service and is unchanged.
 
-Confirmed volleys (decided): they do not depend on the orderer. Logoff, lost access or a vanished Coordinator do not stop them; they wait while nobody is online or a remaining cannon is not loaded (whole clock paused), and end if the server shuts down. A pending fire-input release is now retried when its chunk returns.
+Confirmed volleys (decided): they do not depend on the orderer. Logoff, lost access or a vanished Coordinator do not stop them; the clock pauses only while nobody is online; an unloaded cannon never delays the others and fires late when it returns, and end if the server shuts down. A pending fire-input release is now retried when its chunk returns.
+
+`coordinator volley stopall` (permission level 2): stops every volley without needing the Coordinator that ordered it. Shots already fired are unaffected.

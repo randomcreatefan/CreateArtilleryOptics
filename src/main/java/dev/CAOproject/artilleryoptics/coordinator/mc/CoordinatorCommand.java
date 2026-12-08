@@ -93,6 +93,8 @@ public final class CoordinatorCommand {
                                         .then(CommandManager.literal("confirm").executes(ctx -> aimFire(ctx)))))))))
                 .then(CommandManager.literal("volley")
                     .then(CommandManager.literal("stop").executes(CoordinatorCommand::volleyStop))
+                    .then(CommandManager.literal("stopall").requires(source -> source.hasPermissionLevel(2))
+                        .executes(ctx -> say(ctx, "Volleys stopped: " + VolleyService.stopAll() + ".")))
                     .then(volleyBranch("simultaneous", PunchCard.Timing.SIMULTANEOUS_FIRE))
                     .then(volleyBranch("impact", PunchCard.Timing.SYNCHRONIZED_IMPACT)))
                 .then(CommandManager.literal("target")
