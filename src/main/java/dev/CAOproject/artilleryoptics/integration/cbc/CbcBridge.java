@@ -207,9 +207,15 @@ public final class CbcBridge {
             Math.min(entity.maximumElevation(), 60.0F), projectile));
     }
 
+    /** For aiming: what is really loaded, or the reference load when the cannon holds no complete shot. */
+    public static Outcome solving(ServerWorld world, CannonMountBlockEntity mount) {
+        Outcome loaded = snapshot(world, mount);
+        return loaded.isOk() ? loaded : reference(world, mount);
+    }
+
     /**
      * The reference load: the same muzzle and bore as a real shot, but the launch speed and the shell come from the reference
-     * configuration and the barrel, never from what is loaded. Probes, the solver, the sight's ranges and the Coordinator's reach use
+     * configuration and the barrel, never from what is loaded. Probes, the sight's ranges and the Coordinator's reach use
      * this, so they work on an empty cannon and do not change when the propellant changes. Read-only; the projectile is never spawned.
      */
     public static Outcome reference(ServerWorld world, CannonMountBlockEntity mount) {
@@ -236,7 +242,7 @@ public final class CbcBridge {
         net.minecraft.entity.EntityType<?> type = shellId == null ? null : net.minecraft.registry.Registries.ENTITY_TYPE.getOrEmpty(shellId).orElse(null);
         net.minecraft.entity.Entity created = type == null ? null : type.create(world);
         if (!(created instanceof AbstractBigCannonProjectile projectile)) {
-            return Outcome.fail("Reference shell '" + cfg.shell() + "' is not a big cannon projectile (config/artillery_optics/reference.json).");
+            return Outcome.fail("Reference shell '" + cfg.shell() + "' is not a big cannon projectile (config/artillery_optics/artillery_optics.json, section reference).");
         }
         int maxSafe = cannon.getMaxSafeCharges();
         dev.CAOproject.artilleryoptics.reference.ReferenceLoad load = dev.CAOproject.artilleryoptics.reference.ReferenceLoad.of(

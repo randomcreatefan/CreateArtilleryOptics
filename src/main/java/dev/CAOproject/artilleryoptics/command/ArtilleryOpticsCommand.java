@@ -96,7 +96,8 @@ public final class ArtilleryOpticsCommand {
     private static int solve(CommandContext<ServerCommandSource> ctx) {
         CbcBridge.Outcome outcome = captureReference(ctx);
         if (outcome == null) return 0;
-        CbcBridge.Snapshot s = outcome.snapshot();
+        CbcBridge.Outcome aiming = CbcBridge.solving(ctx.getSource().getWorld(), findMount(ctx.getSource().getPlayer()));
+        CbcBridge.Snapshot s = (aiming.isOk() ? aiming : outcome).snapshot();
         Vec3d target = new Vec3d(DoubleArgumentType.getDouble(ctx, "x"), DoubleArgumentType.getDouble(ctx, "y"),
             DoubleArgumentType.getDouble(ctx, "z"));
         SolveResult result = FiringSolver.solve(s.input().ballisticProfile(), s.input().chargePowerAsLaunchSpeed(),
@@ -273,7 +274,7 @@ public final class ArtilleryOpticsCommand {
         CbcBridge.Outcome ref = captureReference(ctx);
         if (ref == null) return 0;
         CbcBridge.Snapshot r = ref.snapshot();
-        say(ctx, String.format("Reference load (used by probes, solver, ranges and reach; independent of what is loaded): shell %s, launch speed %.3f b/t, safe charges %d, spread %.3f, limits %.1f to %.1f deg.",
+        say(ctx, String.format("Reference load (used by probes, ranges and reach; independent of what is loaded): shell %s, launch speed %.3f b/t, safe charges %d, spread %.3f, limits %.1f to %.1f deg.",
             r.projectileName(), r.chargesUsed(), r.maxSafeCharges(), r.spread(), r.minElevationDegrees(), r.maxElevationDegrees()));
         CbcBridge.Outcome loaded = CbcBridge.snapshot(ctx.getSource().getWorld(), findMount(ctx.getSource().getPlayer()));
         say(ctx, loaded.isOk()

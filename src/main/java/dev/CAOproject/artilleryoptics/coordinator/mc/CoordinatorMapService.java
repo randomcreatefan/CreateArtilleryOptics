@@ -55,6 +55,126 @@ public final class CoordinatorMapService {
             int z = buf.readInt();
             server.execute(() -> pick(player, x, z));
         });
+        ServerPlayNetworking.registerGlobalReceiver(CoordinatorNetworking.VOLLEY_REQUEST, (server, player, handler, buf, responseSender) -> {
+            byte action = buf.readByte();
+            List<int[]> cannons = new ArrayList<>();
+            int tx = 0;
+            int tz = 0;
+            if (action != CoordinatorNetworking.VOLLEY_STOP) {
+                int count = Math.min(buf.readVarInt(), CoordinatorNetworking.MAX_VOLLEY_CANNONS);
+                for (int i = 0; i < count; i++) cannons.add(new int[] {buf.readInt(), buf.readInt(), buf.readInt(), buf.readVarInt()});
+                tx = buf.readInt();
+                tz = buf.readInt();
+            }
+            int fx = tx;
+            int fz = tz;
+            server.execute(() -> reply(player, volley(player, action, cannons, fx, fz)));
+        });
+        ServerPlayNetworking.registerGlobalReceiver(CoordinatorNetworking.ORDER_STATUS_REQUEST,
+            (server, player, handler, buf, responseSender) -> server.execute(() -> sendOrderStatus(player)));
+        ServerPlayNetworking.registerGlobalReceiver(CoordinatorNetworking.FIRE_REQUEST, (server, player, handler, buf, responseSender) -> {
+            byte mode = buf.readByte();
+            int cx = buf.readInt();
+            int cy = buf.readInt();
+            int cz = buf.readInt();
+            int generation = buf.readVarInt();
+            int tx = mode == CoordinatorNetworking.FIRE_AT_PICK ? buf.readInt() : 0;
+            int tz = mode == CoordinatorNetworking.FIRE_AT_PICK ? buf.readInt() : 0;
+            server.execute(() -> reply(player, fire(player, mode, cx, cy, cz, generation, tx, tz)));
+        });
+    }
+
+    /**
+     * The map's volley controls: the same VolleyService as the commands, so the same rules (a cannon listed once, readiness, the
+     * abort policy, one volley per Coordinator). Each listed cannon must be registered on the held Coordinator with that
+     * generation, loaded and not INVALID; any that is not stops the request before anything is ordered. Returns the line to show.
+     */
+    private static String volley(ServerPlayerEntity player, byte action, List<int[]> wanted, int tx, int tz) {
+        ItemStack stack = heldCoordinator(player);
+        if (stack == null) return "Hold the Coordinator to fire.";
+        Coordinator coordinator = CoordinatorService.resolve(player, stack).coordinator();
+        if (!CoordinatorStore.get(player.getServer()).registry().canUse(coordinator.id(), player.getUuid(), CoordinatorService.operator(player))) {
+            return "You are not authorized on " + coordinator.id() + ".";
+        }
+        if (action == CoordinatorNetworking.VOLLEY_STOP) return VolleyService.stop(coordinator.id()) ? "Volley stopped." : "No volley running.";
+        if (action != CoordinatorNetworking.VOLLEY_SIMULTANEOUS && action != CoordinatorNetworking.VOLLEY_IMPACT) return "Unknown volley request.";
+        if (wanted.isEmpty()) return "Select at least one cannon.";
+        String dimension = CannonIdentityService.dimensionOf(player.getServerWorld());
+        List<CoordinatorService.View> views = CoordinatorService.views(player.getServer(), coordinator);
+        List<CannonIdentity> cannons = new ArrayList<>();
+        for (int[] w : wanted) {
+            CannonIdentity found = null;
+            for (CoordinatorService.View view : views) {
+                CannonIdentity c = view.registration().cannon();
+                if (!c.dimension().equals(dimension) || c.x() != w[0] || c.y() != w[1] || c.z() != w[2] || c.generation() != w[3]) continue;
+                if (view.stale()) return c.format() + " is not loaded (last known position only).";
+                if (view.state() == CannonState.INVALID) return c.format() + "'s identity is no longer valid.";
+                found = c;
+                break;
+            }
+            if (found == null) return "A selected cannon is not registered on this Coordinator.";
+            if (cannons.contains(found)) return "A cannon is listed twice.";
+            cannons.add(found);
+        }
+        dev.CAOproject.artilleryoptics.punchcard.PunchCard.Timing timing = action == CoordinatorNetworking.VOLLEY_IMPACT
+            ? dev.CAOproject.artilleryoptics.punchcard.PunchCard.Timing.SYNCHRONIZED_IMPACT
+            : dev.CAOproject.artilleryoptics.punchcard.PunchCard.Timing.SIMULTANEOUS_FIRE;
+        return VolleyService.start(player, coordinator, cannons, tx + " " + tz, timing);
+    }
+
+    /** The orders running on this Coordinator's cannons in the player's dimension. Cheap: no chunk is touched. */
+    private static void sendOrderStatus(ServerPlayerEntity player) {
+        ItemStack stack = heldCoordinator(player);
+        if (stack == null) return;
+        Coordinator coordinator = CoordinatorService.resolve(player, stack).coordinator();
+        if (!CoordinatorStore.get(player.getServer()).registry().canUse(coordinator.id(), player.getUuid(), CoordinatorService.operator(player))) return;
+        String dimension = CannonIdentityService.dimensionOf(player.getServerWorld());
+        List<OrderStatus> list = new ArrayList<>();
+        for (CoordinatorService.View view : CoordinatorService.views(player.getServer(), coordinator)) {
+            CannonIdentity c = view.registration().cannon();
+            if (!c.dimension().equals(dimension)) continue;
+            OrderStatus status = RotationService.statusOf(c);
+            if (status != null) list.add(status);
+        }
+        PacketByteBuf out = PacketByteBufs.create();
+        OrderStatus.write(out, list);
+        ServerPlayNetworking.send(player, CoordinatorNetworking.ORDER_STATUS, out);
+    }
+
+    private static void reply(ServerPlayerEntity player, String text) {
+        PacketByteBuf out = PacketByteBufs.create();
+        out.writeString(text.length() > 240 ? text.substring(0, 240) : text, 256);
+        ServerPlayNetworking.send(player, CoordinatorNetworking.FIRE_RESULT, out);
+    }
+
+    /**
+     * The map's FIRE button. Same rules as the commands: held Coordinator, authorized, the cannon registered on it and valid and
+     * loaded, and CBC's own checks decide whether the shot happens. FIRE_AT_PICK plans the picked column the way the target command
+     * does (ground height, clearance, arc choice), turns the cannon and fires once it is in position. Returns the line to show.
+     */
+    private static String fire(ServerPlayerEntity player, byte mode, int cx, int cy, int cz, int generation, int tx, int tz) {
+        ItemStack stack = heldCoordinator(player);
+        if (stack == null) return "Hold the Coordinator to fire.";
+        Coordinator coordinator = CoordinatorService.resolve(player, stack).coordinator();
+        if (!CoordinatorStore.get(player.getServer()).registry().canUse(coordinator.id(), player.getUuid(), CoordinatorService.operator(player))) {
+            return "You are not authorized on " + coordinator.id() + ".";
+        }
+        String dimension = CannonIdentityService.dimensionOf(player.getServerWorld());
+        CannonIdentity cannon = null;
+        for (CoordinatorService.View view : CoordinatorService.views(player.getServer(), coordinator)) {
+            CannonIdentity c = view.registration().cannon();
+            if (!c.dimension().equals(dimension) || c.x() != cx || c.y() != cy || c.z() != cz || c.generation() != generation) continue;
+            if (view.stale()) return "That cannon is not loaded (last known position only).";
+            if (view.state() == CannonState.INVALID) return "That cannon's identity is no longer valid.";
+            cannon = c;
+            break;
+        }
+        if (cannon == null) return "That cannon is not registered on this Coordinator.";
+        if (mode == CoordinatorNetworking.FIRE_NOW) return RemoteFire.pressIdentity(player.getServer(), cannon);
+        if (mode != CoordinatorNetworking.FIRE_AT_PICK) return "Unknown fire request.";
+        TargetService.Plan plan = TargetService.plan(player.getServer(), coordinator, cannon, tx + " " + tz);
+        if (!plan.ok()) return "Not fired: " + plan.message();
+        return RotationService.order(player, coordinator, cannon, plan.x(), plan.y(), plan.z(), plan.high(), true);
     }
 
     private static ItemStack heldCoordinator(ServerPlayerEntity player) {

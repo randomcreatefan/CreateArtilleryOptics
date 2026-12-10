@@ -45,6 +45,19 @@ public final class TerrainMap {
         }
     }
 
+    /** Merges one column given as a decoded grid value (ColumnGrid.UNKNOWN, ColumnGrid.NONE or a surface Y) observed at {@code tick}. */
+    public void addColumn(int x, int z, int value, long tick) {
+        Column incoming = switch (value) {
+            case ColumnGrid.UNKNOWN -> new Column(State.UNKNOWN, 0, tick);
+            case ColumnGrid.NONE -> new Column(State.NO_SURFACE, 0, tick);
+            default -> new Column(State.SURFACE, value, tick);
+        };
+        columns.merge(key(x, z), incoming, TerrainMap::merge);
+    }
+
+    /** The better of two views of the same column, by the map's own merge rules (a surface beats nothing exposed beats unknown; newer surface wins). */
+    public static Column best(Column a, Column b) { return merge(a, b); }
+
     private static Column merge(Column existing, Column incoming) {
         if (existing.state() == State.SURFACE && incoming.state() == State.SURFACE) {
             return incoming.observedTick() >= existing.observedTick() ? incoming : existing;

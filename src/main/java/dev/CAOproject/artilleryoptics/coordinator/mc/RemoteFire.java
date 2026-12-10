@@ -49,6 +49,19 @@ public final class RemoteFire {
         return null;
     }
 
+    /** Fires the registered cannon this identity names, where it points. Returns the message for the player (never null). */
+    public static String pressIdentity(MinecraftServer server, dev.CAOproject.artilleryoptics.identity.CannonIdentity cannon) {
+        Identifier dimension = Identifier.tryParse(cannon.dimension());
+        ServerWorld world = dimension == null ? null : server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimension));
+        BlockPos pos = new BlockPos(cannon.x(), cannon.y(), cannon.z());
+        if (world == null || !world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)
+            || !(world.getBlockEntity(pos) instanceof CannonMountBlockEntity mount)) {
+            return "The cannon is not loaded.";
+        }
+        String why = press(world, mount);
+        return why == null ? cannon.format() + " fired." : "Not fired: " + why;
+    }
+
     private static void tick(MinecraftServer server) {
         if (RELEASES.isEmpty()) return;
         for (Iterator<Release> it = RELEASES.iterator(); it.hasNext();) {

@@ -46,6 +46,7 @@ public final class CoordinatorService {
         RotationService.register();
         RemoteFire.register();
         VolleyService.register();
+        RadarIntelService.register();
     }
 
     public static boolean operator(ServerPlayerEntity player) {

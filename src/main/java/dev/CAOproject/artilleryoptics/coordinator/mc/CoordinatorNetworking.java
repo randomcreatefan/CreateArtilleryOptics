@@ -14,5 +14,41 @@ public final class CoordinatorNetworking {
     /** Client to server: a map right-click, as two ints (block X, block Z). The server answers in chat and turns nothing. */
     public static final Identifier TARGET_PICK = new Identifier(ArtilleryOptics.MOD_ID, "coordinator_target_pick");
 
+    /**
+     * Client to server: the map's FIRE button. A byte mode ({@link #FIRE_NOW} or {@link #FIRE_AT_PICK}), the selected cannon as
+     * four ints (x, y, z) and a varint generation, and for {@link #FIRE_AT_PICK} the picked column as two ints (x, z). The server
+     * re-checks everything (held Coordinator, access, registration, identity, loaded) and answers with {@link #FIRE_RESULT}.
+     */
+    public static final Identifier FIRE_REQUEST = new Identifier(ArtilleryOptics.MOD_ID, "coordinator_fire_request");
+    /** Server to client: one line of text saying what the fire request did or why it did not. */
+    public static final Identifier FIRE_RESULT = new Identifier(ArtilleryOptics.MOD_ID, "coordinator_fire_result");
+
+    /**
+     * Server to client: {@link RadarIntel} for the held, linked Designator's radar: history cells and Spotter markers of the Coordinators
+     * its cannon is registered on (and the player may use). Sent when something changed; an empty one clears the readback.
+     */
+    public static final Identifier RADAR_INTEL = new Identifier(ArtilleryOptics.MOD_ID, "radar_intel");
+
+    /** Client to server: ask for the rotation orders running on this Coordinator's cannons in the player's dimension. No payload. Answered with {@link #ORDER_STATUS}. */
+    public static final Identifier ORDER_STATUS_REQUEST = new Identifier(ArtilleryOptics.MOD_ID, "coordinator_order_status_request");
+    /** Server to client: a list of {@link OrderStatus}, one per cannon that has an order (empty when none). */
+    public static final Identifier ORDER_STATUS = new Identifier(ArtilleryOptics.MOD_ID, "coordinator_order_status");
+
+    /**
+     * Client to server: the map's volley controls. A byte action ({@link #VOLLEY_SIMULTANEOUS}, {@link #VOLLEY_IMPACT} or
+     * {@link #VOLLEY_STOP}); for the two start actions a varint count (at most {@link #MAX_VOLLEY_CANNONS}), that many cannons as
+     * x, y, z ints and a varint generation, then the picked column as two ints (x, z). Answered with {@link #FIRE_RESULT}.
+     */
+    public static final Identifier VOLLEY_REQUEST = new Identifier(ArtilleryOptics.MOD_ID, "coordinator_volley_request");
+    public static final byte VOLLEY_SIMULTANEOUS = 0;
+    public static final byte VOLLEY_IMPACT = 1;
+    public static final byte VOLLEY_STOP = 2;
+    public static final int MAX_VOLLEY_CANNONS = 64;
+
+    /** Fire the selected cannon now, where it points. */
+    public static final byte FIRE_NOW = 0;
+    /** Plan the picked column for the selected cannon, turn to it and fire once in position. */
+    public static final byte FIRE_AT_PICK = 1;
+
     private CoordinatorNetworking() {}
 }

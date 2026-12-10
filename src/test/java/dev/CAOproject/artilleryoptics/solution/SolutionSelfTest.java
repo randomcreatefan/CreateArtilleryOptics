@@ -85,11 +85,20 @@ public final class SolutionSelfTest {
         double max = Ballistics.levelRange(HE, 8.0, Ballistics.peakRangeElevation(HE, 8.0, 1, 60, 0.25));
         SolveResult far = FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, at(max + 30, 100));
         check(far.status() == SolveResult.Status.MAY_BE_OOR && far.solved() && far.solutions().size() == 1 && far.maxRange() > 0 && far.minRange() > 0, "beyond estimated reach warns, still gives best elevation");
-        SolveResult close = FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, at(20, 100));
+        SolveResult close = FiringSolver.solve(HE, 8.0, 10, 60, 0, MUZZLE, at(20, 100));
         check(close.status() == SolveResult.Status.TOO_CLOSE && close.solutions().isEmpty(), "inside the minimum range");
         check(FiringSolver.solve(HE, 0.0, -30, 60, 0, MUZZLE, at(300, 100)).status() == SolveResult.Status.INVALID_INPUT, "no speed");
         check(FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, MUZZLE).status() == SolveResult.Status.INVALID_INPUT, "target on the muzzle");
-        check(FiringSolver.solve(HE, 8.0, 0, 0.5, 0, MUZZLE, at(300, 100)).status() == SolveResult.Status.NO_USABLE_ELEVATION, "a cannon that cannot raise 1 degree");
+        check(FiringSolver.solve(HE, 8.0, -30, 0, 0, MUZZLE, at(300, 100)).status() == SolveResult.Status.NO_USABLE_ELEVATION, "a cannon that cannot raise at all, level target");
+        SolveResult down = FiringSolver.solve(HE, 16.0, -30, 60, 0, MUZZLE, at(129, 95));
+        check(down.solved() && down.solutions().get(0).elevationDegrees() < 0.0, "a close target below the muzzle uses depression");
+        check(Math.abs(Ballistics.rangeToAltitude(HE, 16.0, down.solutions().get(0).elevationDegrees(), -5.0) - 129.0) < 0.05, "and reaches it");
+        for (double dy : new double[] {-20, -5, 0, 1, 5, 10, 20}) {
+            SolveResult r200 = FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, at(200, 100 + dy));
+            check(r200.solved() && !r200.solutions().isEmpty(), "200 blocks is never too close, dy " + dy);
+            FiringSolution s = r200.solutions().get(0);
+            check(Math.abs(Ballistics.atDistance(HE, 8.0, s.elevationDegrees(), 200)[0] - dy) < 0.05 && s.flightTicks() > 0, "passes through the target, dy " + dy);
+        }
         check(FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, at(300, 900)).status() == SolveResult.Status.NO_USABLE_ELEVATION, "a plane above everything the shell reaches");
     }
 
@@ -112,7 +121,7 @@ public final class SolutionSelfTest {
         var flat = SolutionFormat.compact(FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, at(300, 100)));
         check(flat.stream().anyMatch(l -> l.startsWith("HIGH NONE")), "missing high branch is said, not hidden");
         check(SolutionFormat.compact(FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, at(900, 100))).get(1).startsWith("MAY BE OOR  EST MAX "), "may be out of range");
-        check(SolutionFormat.compact(FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, at(20, 100))).get(1).startsWith("TOO CLOSE  MIN "), "too close");
+        check(SolutionFormat.compact(FiringSolver.solve(HE, 8.0, 10, 60, 0, MUZZLE, at(20, 100))).get(1).startsWith("TOO CLOSE  MIN "), "too close");
         for (String l : both) check(l.length() <= 34, "short enough for the panel: " + l);
         var bad = SolutionFormat.compact(FiringSolver.solve(HE, 0.0, -30, 60, 0, MUZZLE, at(300, 100)));
         check(bad.get(1).equals("INVALID INPUT"), "invalid input");

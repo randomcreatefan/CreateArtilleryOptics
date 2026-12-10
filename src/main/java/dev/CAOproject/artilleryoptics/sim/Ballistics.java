@@ -27,7 +27,7 @@ public final class Ballistics {
      * above, or the projectile does not come down to it within {@value #MAX_TICKS} ticks).
      */
     public static double rangeToAltitude(BallisticProfile profile, double launchSpeed, double elevationDegrees, double altitude) {
-        if (launchSpeed <= 0.0 || elevationDegrees <= 0.0 || elevationDegrees >= 90.0) return -1.0;
+        if (launchSpeed <= 0.0 || elevationDegrees <= -90.0 || elevationDegrees >= 90.0) return -1.0;
         double e = Math.toRadians(elevationDegrees);
         Vec3d position = Vec3d.ZERO;
         Vec3d velocity = new Vec3d(launchSpeed * Math.cos(e), launchSpeed * Math.sin(e), 0.0);
@@ -50,7 +50,7 @@ public final class Ballistics {
      * muzzle on its way down, with the same integrator as {@link #rangeToAltitude}. Returns -1 when there is no answer.
      */
     public static double timeToAltitude(BallisticProfile profile, double launchSpeed, double elevationDegrees, double altitude) {
-        if (launchSpeed <= 0.0 || elevationDegrees <= 0.0 || elevationDegrees >= 90.0) return -1.0;
+        if (launchSpeed <= 0.0 || elevationDegrees <= -90.0 || elevationDegrees >= 90.0) return -1.0;
         double e = Math.toRadians(elevationDegrees);
         Vec3d position = Vec3d.ZERO;
         Vec3d velocity = new Vec3d(launchSpeed * Math.cos(e), launchSpeed * Math.sin(e), 0.0);
@@ -66,6 +66,24 @@ public final class Ballistics {
             position = next;
         }
         return -1.0;
+    }
+
+    /** {height relative to the muzzle, ticks} where the projectile is {@code distance} out, rising or falling; null if it never gets there. */
+    public static double[] atDistance(BallisticProfile profile, double launchSpeed, double elevationDegrees, double distance) {
+        double e = Math.toRadians(elevationDegrees);
+        Vec3d position = Vec3d.ZERO;
+        Vec3d velocity = new Vec3d(launchSpeed * Math.cos(e), launchSpeed * Math.sin(e), 0.0);
+        for (int tick = 0; tick < MAX_TICKS; tick++) {
+            Vec3d acceleration = CbcPhysics.forces(profile, velocity, 0.0);
+            Vec3d next = CbcPhysics.nextPosition(position, velocity, acceleration);
+            velocity = CbcPhysics.nextVelocity(velocity, acceleration);
+            if (next.x() >= distance && next.x() > position.x()) {
+                double t = (distance - position.x()) / (next.x() - position.x());
+                return new double[] {position.y() + t * (next.y() - position.y()), tick + t};
+            }
+            position = next;
+        }
+        return null;
     }
 
     /**

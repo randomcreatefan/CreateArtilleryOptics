@@ -55,7 +55,7 @@ public final class TargetDesignation {
     public static Designated designate(int x, int z, double manualY, TerrainHeights known) {
         double top = known.topFace(x, z);
         if (!Double.isNaN(top)) {
-            return new Designated(Status.OK, String.format(Locale.ROOT, "%d %d surface %.0f (probed)", x, z, top), x, z, top, HeightSource.PROBED_SURFACE);
+            return new Designated(Status.OK, String.format(Locale.ROOT, "%d %d surface %.0f", x, z, top), x, z, top, HeightSource.PROBED_SURFACE);
         }
         if (!Double.isNaN(manualY)) {
             return new Designated(Status.OK, String.format(Locale.ROOT, "%d %d height %.0f (MANUAL, surface not observed)", x, z, manualY), x, z, manualY, HeightSource.MANUAL);

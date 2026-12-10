@@ -15,9 +15,13 @@ import dev.CAOproject.artilleryoptics.identity.CannonIdentity;
 import dev.CAOproject.artilleryoptics.map.Certainty;
 import dev.CAOproject.artilleryoptics.map.GridRef;
 import dev.CAOproject.artilleryoptics.map.MapTiles;
+import dev.CAOproject.artilleryoptics.map.CannonSelection;
 import dev.CAOproject.artilleryoptics.map.MapView;
+import dev.CAOproject.artilleryoptics.map.RotationReadout;
+import dev.CAOproject.artilleryoptics.coordinator.mc.OrderStatus;
+import dev.CAOproject.artilleryoptics.map.TerrainPalette;
+import dev.CAOproject.artilleryoptics.coordinator.mc.CoordinatorNetworking;
 import dev.CAOproject.artilleryoptics.recon.GridCodec;
-import dev.CAOproject.artilleryoptics.recon.HeightShade;
 import dev.CAOproject.artilleryoptics.util.CoordFormat;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -42,7 +46,15 @@ public final class CoordinatorMapScreen extends Screen {
     private static final int AMBER = 0xFFFFAA00;
     private static final int EMPTY = 0xFF1C2630;
     private static final int HATCH = 0xFF4A3A18;
-    private static final int GRID = 0x33FFFFFF;
+    private static final int GRID = 0x55101820;
+    private static final int RANGE_RING = 0xDDFF4FD8;
+    private static final int BEARING_LINE = 0xFFFF4FD8;
+    private static final int LABEL_BACK = 0xB0000000;
+    private static final int ORDER = 0xFF00F0FF;
+    private static final int ORDER_POLL_TICKS = 10;
+    private static final int ARM_TICKS = 60;
+    private static final int ARM_VOLLEY = 2;
+    private static final int STATUS_TICKS = 160;
     private static final int MARGIN = 8;
     private static final int TOP = 26;
     private static final int SIDE_PANEL = 172;
@@ -55,6 +67,21 @@ public final class CoordinatorMapScreen extends Screen {
     private final List<ButtonWidget> layerButtons = new ArrayList<>();
     private boolean fitted;
     private int ticks;
+
+    private final Map<String, OrderStatus> orders = new HashMap<>();
+    private final CannonSelection selection = new CannonSelection();
+    private boolean impactMode;
+    private boolean pendingClear;
+    private boolean dragged;
+    private ButtonWidget modeButton;
+    private ButtonWidget volleyButton;
+    private ButtonWidget stopButton;
+    private ButtonWidget fireButton;
+    private ButtonWidget aimFireButton;
+    private int armedMode = -1;
+    private int armedUntil;
+    private String status = "";
+    private int statusUntil;
 
     private boolean picked;
     private int pickedX;
@@ -73,8 +100,13 @@ public final class CoordinatorMapScreen extends Screen {
 
     public void update(MapData fresh) {
         this.data = fresh;
-        if (view.selected() >= fresh.cannons().size()) view.select(-1);
+        armedMode = -1;
+        List<String> valid = new ArrayList<>();
+        for (MapData.Cannon c : fresh.cannons()) valid.add(keyOf(c));
+        selection.retain(valid);
         index();
+        syncPrimary();
+        refreshFireButtons();
     }
 
     private static long cellKey(int cellX, int cellZ) { return ((long) cellX << 32) | (cellZ & 0xFFFFFFFFL); }
@@ -117,6 +149,143 @@ public final class CoordinatorMapScreen extends Screen {
         }
         addDrawableChild(ButtonWidget.builder(Text.literal("FIT"), b -> fitToData()).dimensions(x, 3, 34, 18).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("X"), b -> close()).dimensions(width - 24, 3, 18, 18).build());
+        int panelX = mapX() + mapW() + 6;
+        int half = (SIDE_PANEL - 2) / 2;
+        fireButton = ButtonWidget.builder(Text.literal("FIRE"), b -> pressFire(CoordinatorNetworking.FIRE_NOW))
+            .dimensions(panelX, height - 20, half, 18).build();
+        aimFireButton = ButtonWidget.builder(Text.literal("AIM + FIRE"), b -> pressFire(CoordinatorNetworking.FIRE_AT_PICK))
+            .dimensions(panelX + half + 2, height - 20, half, 18).build();
+        addDrawableChild(fireButton);
+        addDrawableChild(aimFireButton);
+        int third = (SIDE_PANEL - 4) / 3;
+        modeButton = ButtonWidget.builder(Text.literal("SIMUL"), b -> {
+            impactMode = !impactMode;
+            armedMode = -1;
+            refreshFireButtons();
+        }).dimensions(panelX, height - 42, third, 18).build();
+        volleyButton = ButtonWidget.builder(Text.literal("VOLLEY"), b -> pressVolley())
+            .dimensions(panelX + third + 2, height - 42, third, 18).build();
+        stopButton = ButtonWidget.builder(Text.literal("STOP"), b -> {
+            CoordinatorClient.requestVolley(CoordinatorNetworking.VOLLEY_STOP, List.of(), 0, 0);
+            armedMode = -1;
+            refreshFireButtons();
+        }).dimensions(panelX + 2 * (third + 2), height - 42, third, 18).build();
+        addDrawableChild(modeButton);
+        addDrawableChild(volleyButton);
+        addDrawableChild(stopButton);
+        refreshFireButtons();
+    }
+
+    // ------------------------------------------------------------- fire button
+
+    private MapData.Cannon selectedCannon() {
+        int i = view.selected();
+        return i >= 0 && i < data.cannons().size() ? data.cannons().get(i) : null;
+    }
+
+    private boolean canFire(MapData.Cannon c) {
+        return c != null && !c.stale() && c.state() != CannonState.INVALID.ordinal() && c.state() != CannonState.UNAVAILABLE.ordinal();
+    }
+
+    /** Two clicks: the first arms the button, the second (within 3 seconds, same button) sends the request. */
+    private void pressFire(byte mode) {
+        MapData.Cannon c = selectedCannon();
+        if (!canFire(c)) return;
+        if (mode == CoordinatorNetworking.FIRE_AT_PICK && !picked) {
+            showStatus("Right-click the map to pick a target first.");
+            return;
+        }
+        if (armedMode == mode && ticks < armedUntil) {
+            armedMode = -1;
+            CoordinatorClient.requestFire(mode, c, pickedX, pickedZ);
+            showStatus("Sent...");
+        } else {
+            armedMode = mode;
+            armedUntil = ticks + ARM_TICKS;
+        }
+        refreshFireButtons();
+    }
+
+    private static String keyOf(MapData.Cannon c) { return OrderStatus.key(c.x(), c.y(), c.z(), c.generation()); }
+
+    private int indexOfKey(String key) {
+        if (key == null) return -1;
+        for (int i = 0; i < data.cannons().size(); i++) if (keyOf(data.cannons().get(i)).equals(key)) return i;
+        return -1;
+    }
+
+    /** The primary selected cannon drives the single-cannon controls and the reference height. */
+    private void syncPrimary() { view.select(indexOfKey(selection.primary())); }
+
+    private List<MapData.Cannon> chosenCannons() {
+        List<MapData.Cannon> out = new ArrayList<>();
+        for (String key : selection.keys()) {
+            int i = indexOfKey(key);
+            if (i >= 0) out.add(data.cannons().get(i));
+        }
+        return out;
+    }
+
+    private boolean canVolley() {
+        List<MapData.Cannon> chosen = chosenCannons();
+        if (chosen.isEmpty() || chosen.size() > CoordinatorNetworking.MAX_VOLLEY_CANNONS || !picked) return false;
+        for (MapData.Cannon c : chosen) if (!canFire(c)) return false;
+        return true;
+    }
+
+    /** Two clicks, like the FIRE buttons: arm, then send within 3 seconds. */
+    private void pressVolley() {
+        if (!picked) {
+            showStatus("Right-click the map to pick a target first.");
+            return;
+        }
+        if (!canVolley()) {
+            showStatus("Every selected cannon must be loaded and usable.");
+            return;
+        }
+        if (armedMode == ARM_VOLLEY && ticks < armedUntil) {
+            armedMode = -1;
+            List<int[]> list = new ArrayList<>();
+            for (MapData.Cannon c : chosenCannons()) list.add(new int[] {c.x(), c.y(), c.z(), c.generation()});
+            CoordinatorClient.requestVolley(impactMode ? CoordinatorNetworking.VOLLEY_IMPACT : CoordinatorNetworking.VOLLEY_SIMULTANEOUS, list, pickedX, pickedZ);
+            showStatus("Sent...");
+        } else {
+            armedMode = ARM_VOLLEY;
+            armedUntil = ticks + ARM_TICKS;
+        }
+        refreshFireButtons();
+    }
+
+    private void refreshFireButtons() {
+        if (fireButton == null || aimFireButton == null) return;
+        if (armedMode >= 0 && ticks >= armedUntil) armedMode = -1;
+        MapData.Cannon c = selectedCannon();
+        boolean ok = canFire(c);
+        fireButton.active = ok;
+        aimFireButton.active = ok && picked;
+        if (modeButton != null) {
+            modeButton.setMessage(Text.literal(impactMode ? "IMPACT" : "SIMUL"));
+            volleyButton.active = canVolley();
+            volleyButton.setMessage(Text.literal(armedMode == ARM_VOLLEY ? "CONFIRM" : "VOLLEY"));
+            stopButton.active = true;
+        }
+        fireButton.setMessage(Text.literal(armedMode == CoordinatorNetworking.FIRE_NOW ? "CONFIRM FIRE" : "FIRE"));
+        aimFireButton.setMessage(Text.literal(armedMode == CoordinatorNetworking.FIRE_AT_PICK ? "CONFIRM" : "AIM + FIRE"));
+    }
+
+    /** The rotation orders from the server's latest answer; replaces the previous ones (a cannon that is missing has no order any more). */
+    public void setOrders(List<OrderStatus> fresh) {
+        orders.clear();
+        for (OrderStatus o : fresh) orders.put(o.key(), o);
+    }
+
+    private OrderStatus orderOf(MapData.Cannon c) {
+        return orders.get(OrderStatus.key(c.x(), c.y(), c.z(), c.generation()));
+    }
+
+    public void showStatus(String text) {
+        status = text;
+        statusUntil = ticks + STATUS_TICKS;
     }
 
     private Text label(MapView.Layer layer) {
@@ -141,6 +310,8 @@ public final class CoordinatorMapScreen extends Screen {
     @Override
     public void tick() {
         if (++ticks % REFRESH_TICKS == 0) CoordinatorClient.requestMap();
+        refreshFireButtons();
+        if (ticks % ORDER_POLL_TICKS == 0) CoordinatorClient.requestOrders();
     }
 
     // ------------------------------------------------------------------- input
@@ -156,21 +327,63 @@ public final class CoordinatorMapScreen extends Screen {
             pickedX = (int) Math.floor(view.toWorldX(mouseX - mapX()));
             pickedZ = (int) Math.floor(view.toWorldZ(mouseY - mapY()));
             picked = true;
+            armedMode = -1;
+            refreshFireButtons();
             CoordinatorClient.pickTarget(pickedX, pickedZ);
             return true;
         }
         if (button == 0 && inMap(mouseX, mouseY)) {
             List<double[]> points = new ArrayList<>();
             for (MapData.Cannon c : data.cannons()) points.add(new double[] {view.toScreenX(c.x() + 0.5), view.toScreenY(c.z() + 0.5)});
-            view.select(MapView.nearest(points, mouseX - mapX(), mouseY - mapY(), 8.0));
+            int idx = MapView.nearest(points, mouseX - mapX(), mouseY - mapY(), 8.0);
+            boolean additive = hasShiftDown() || hasControlDown();
+            if (idx >= 0) {
+                selection.clickCannon(keyOf(data.cannons().get(idx)), additive);
+                pendingClear = false;
+            } else {
+                // Empty map: clear only if this turns out to be a click and not the start of a pan.
+                pendingClear = !additive;
+                dragged = false;
+            }
+            syncPrimary();
+            armedMode = -1;
+            refreshFireButtons();
             return true;
         }
         return false;
     }
 
     @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0 && pendingClear && !dragged) {
+            selection.clear();
+            syncPrimary();
+            armedMode = -1;
+            refreshFireButtons();
+        }
+        pendingClear = false;
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    /** Ctrl+A selects every cannon that can be used. */
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_A && hasControlDown()) {
+            List<String> all = new ArrayList<>();
+            for (MapData.Cannon c : data.cannons()) if (canFire(c)) all.add(keyOf(c));
+            selection.selectAll(all);
+            syncPrimary();
+            armedMode = -1;
+            refreshFireButtons();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
         if (button == 0 && inMap(mouseX, mouseY)) {
+            dragged = true;
             view.pan(deltaX, deltaY);
             return true;
         }
@@ -208,7 +421,7 @@ public final class CoordinatorMapScreen extends Screen {
         if (view.layerOn(MapView.Layer.DEPLOYMENTS)) drawMarkers(ctx, font, mx, my);
         ctx.disableScissor();
 
-        drawSidePanel(ctx, font, mx + mw + 6, my, SIDE_PANEL, mh);
+        drawSidePanel(ctx, font, mx + mw + 6, my, SIDE_PANEL, mh - 22);
         if (picked) {
             int px = mx + (int) Math.round(view.toScreenX(pickedX + 0.5));
             int py = my + (int) Math.round(view.toScreenY(pickedZ + 0.5));
@@ -217,11 +430,30 @@ public final class CoordinatorMapScreen extends Screen {
                 ctx.fill(px, py - 4, px + 1, py + 5, 0xFFFFFFFF);
             }
         }
+        drawHeightLegend(ctx, font, mx + 6, my + mh - 26);
+        if (ticks < statusUntil && !status.isEmpty()) {
+            int w = Math.min(mw - 12, (int) Math.ceil(font.getWidth(status) * 0.7) + 8);
+            ctx.fill(mx + 6, my + 6, mx + 6 + w, my + 17, 0xE0000000);
+            PanelStyle.small(ctx, font, status, mx + 10, my + 9, GOLD);
+        }
         String cursor = inMap(mouseX, mouseY)
             ? String.format("CURSOR  X %s  Z %s  %s", CoordFormat.of(view.toWorldX(mouseX - mx)), CoordFormat.of(view.toWorldZ(mouseY - my)),
                 GridRef.of(view.toWorldX(mouseX - mx), view.toWorldZ(mouseY - my))) : "CURSOR  --";
         ctx.drawText(font, cursor + String.format("   SCALE %.2f BLOCKS/PX", view.blocksPerPixel()), mx, my + mh + 6, GRAY, false);
         super.render(ctx, mouseX, mouseY, delta);
+    }
+
+    /** Bottom-left of the map: the terrain colour ramp, low to high, relative to the reference cannon. */
+    private void drawHeightLegend(DrawContext ctx, TextRenderer font, int x, int y) {
+        if (!view.layerOn(MapView.Layer.TERRAIN)) return;
+        int n = TerrainPalette.steps();
+        int cell = 7;
+        int w = n * cell;
+        ctx.fill(x - 3, y - 11, x + w + 3, y + 17, 0xB0000000);
+        PanelStyle.small(ctx, font, "-" + TerrainPalette.RANGE, x, y - 9, WHITE);
+        PanelStyle.small(ctx, font, "+" + TerrainPalette.RANGE, x + w - 14, y - 9, WHITE);
+        for (int i = 0; i < n; i++) ctx.fill(x + i * cell, y, x + (i + 1) * cell, y + 7, TerrainPalette.stepColor(i));
+        PanelStyle.small(ctx, font, "BLOCKS VS CANNON", x, y + 9, GRAY);
     }
 
     private int referenceY() {
@@ -257,7 +489,12 @@ public final class CoordinatorMapScreen extends Screen {
                     int py1 = Math.max(py0 + 1, (int) Math.ceil(view.toScreenY(worldZ + Math.min(100, (tz + 1) * tile))));
                     if (py1 < 0 || py0 > mh) continue;
                     int color;
-                    if (value >= 2) color = HeightShade.color(value - GridCodec.Y_OFFSET - refY);
+                    if (value >= 2) {
+                        color = TerrainPalette.color(value - GridCodec.Y_OFFSET - refY);
+                        int east = tx + 1 < side ? tiles[(tx + 1) * side + tz] : MapTiles.ABSENT;
+                        int south = tz + 1 < side ? tiles[tx * side + tz + 1] : MapTiles.ABSENT;
+                        if (east >= 2 && south >= 2) color = TerrainPalette.relief(color, (east - value) + (south - value));
+                    }
                     else if (value == 1) color = EMPTY;
                     else if ((tx + tz) % 2 == 0) color = HATCH;
                     else continue;
@@ -266,6 +503,7 @@ public final class CoordinatorMapScreen extends Screen {
                 }
             }
             if (cx1 - cx0 >= 64) {
+                ctx.fill(mx + (int) cx0 + 1, my + (int) cy0 + 1, mx + (int) cx0 + 150, my + (int) cy0 + 12, LABEL_BACK);
                 PanelStyle.small(ctx, font, GridRef.ofCell(cell.cellX(), cell.cellZ()) + " " + certainty + " v" + cell.version()
                     + (cell.discrepancy() ? " DISCREPANCY" : ""), mx + (int) cx0 + 3, my + (int) cy0 + 3, certainty == Certainty.STALE ? AMBER : GREEN);
             }
@@ -310,7 +548,7 @@ public final class CoordinatorMapScreen extends Screen {
                     double a = 2.0 * Math.PI * s / steps;
                     int px = (int) Math.round(sx + radius * Math.cos(a));
                     int py = (int) Math.round(sy + radius * Math.sin(a));
-                    ctx.fill(mx + px, my + py, mx + px + 1, my + py + 1, 0x88E8B93C);
+                    ctx.fill(mx + px, my + py, mx + px + 2, my + py + 2, RANGE_RING);
                 }
             }
             if (view.layerOn(MapView.Layer.BEARINGS) && !Float.isNaN(c.bearing())) {
@@ -319,12 +557,14 @@ public final class CoordinatorMapScreen extends Screen {
                 for (int d = 4; d < length; d += 3) {
                     int px = (int) Math.round(sx + Math.sin(b) * d);
                     int py = (int) Math.round(sy - Math.cos(b) * d);
-                    ctx.fill(mx + px, my + py, mx + px + 1, my + py + 1, 0xFFE8B93C);
+                    ctx.fill(mx + px, my + py, mx + px + 2, my + py + 2, BEARING_LINE);
                 }
             }
             if (!view.layerOn(MapView.Layer.CANNONS)) continue;
             int x = mx + (int) Math.round(sx);
             int y = my + (int) Math.round(sy);
+            OrderStatus order = orderOf(c);
+            if (order != null) drawOrder(ctx, font, sx, sy, order, mx, my);
             // Shape carries the state as well as colour: filled square operational, hollow square registered, X invalid, dot unavailable.
             switch (state) {
                 case OPERATIONAL -> ctx.fill(x - 3, y - 3, x + 4, y + 4, color);
@@ -340,14 +580,47 @@ public final class CoordinatorMapScreen extends Screen {
                 }
                 case UNAVAILABLE -> ctx.fill(x - 1, y - 1, x + 2, y + 2, color);
             }
-            if (i == view.selected()) {
+            if (selection.contains(keyOf(c))) {
                 ctx.fill(x - 6, y - 6, x + 7, y - 5, GOLD);
                 ctx.fill(x - 6, y + 6, x + 7, y + 7, GOLD);
                 ctx.fill(x - 6, y - 6, x - 5, y + 7, GOLD);
                 ctx.fill(x + 6, y - 6, x + 7, y + 7, GOLD);
+                if (i == view.selected()) {
+                    ctx.fill(x - 7, y - 7, x + 8, y - 6, GOLD);
+                    ctx.fill(x - 7, y + 7, x + 8, y + 8, GOLD);
+                    ctx.fill(x - 7, y - 7, x - 6, y + 8, GOLD);
+                    ctx.fill(x + 7, y - 7, x + 8, y + 8, GOLD);
+                }
             }
-            PanelStyle.small(ctx, font, abbreviation(state) + (c.stale() ? "?" : "") + " G" + c.generation(), x + 8, y - 3, color);
+            String label = abbreviation(state) + (c.stale() ? "?" : "") + " G" + c.generation();
+            if (order != null) {
+                label += "  " + RotationReadout.label(order.state(), RotationReadout.remaining(order.bearingError(), order.elevationError()), order.fireOnArrival());
+            }
+            ctx.fill(x + 6, y - 5, x + 10 + (int) Math.ceil(font.getWidth(label) * 0.7), y + 4, LABEL_BACK);
+            PanelStyle.small(ctx, font, label, x + 8, y - 3, color);
         }
+    }
+
+    /** A dashed line from the turning cannon to the point it is turning towards, with a crosshair on that point. */
+    private void drawOrder(DrawContext ctx, TextRenderer font, double sx, double sy, OrderStatus o, int mx, int my) {
+        double tx = view.toScreenX(o.targetX());
+        double ty = view.toScreenY(o.targetZ());
+        double dx = tx - sx;
+        double dy = ty - sy;
+        double length = Math.sqrt(dx * dx + dy * dy);
+        int steps = (int) Math.min(2000, Math.floor(length / 4.0));
+        for (int i = 0; i < steps; i += 2) {
+            int px = mx + (int) Math.round(sx + dx * i / steps);
+            int py = my + (int) Math.round(sy + dy * i / steps);
+            ctx.fill(px, py, px + 2, py + 2, ORDER);
+        }
+        int x = mx + (int) Math.round(tx);
+        int y = my + (int) Math.round(ty);
+        ctx.fill(x - 6, y - 1, x + 7, y + 2, 0xFF000000);
+        ctx.fill(x - 1, y - 6, x + 2, y + 7, 0xFF000000);
+        ctx.fill(x - 5, y, x + 6, y + 1, ORDER);
+        ctx.fill(x, y - 5, x + 1, y + 6, ORDER);
+        PanelStyle.small(ctx, font, o.high() ? "TGT HIGH" : "TGT LOW", x + 8, y - 3, ORDER);
     }
 
     /** Spotter deployments: an upward triangle with the real minutes left before it expires. Separate from the terrain intelligence it produced. */
@@ -370,7 +643,7 @@ public final class CoordinatorMapScreen extends Screen {
     }
 
     private void drawSidePanel(DrawContext ctx, TextRenderer font, int x, int y, int w, int h) {
-        PanelStyle.draw(ctx, font, x, y, w, h, "COORDINATOR " + data.coordinatorId(), GOLD, "DRAG PAN  SCROLL ZOOM  CLICK SELECT", GRAY);
+        PanelStyle.draw(ctx, font, x, y, w, h, "COORDINATOR " + data.coordinatorId(), GOLD, "DRAG PAN  SCROLL ZOOM  CLICK SELECT  RIGHT-CLICK TARGET", GRAY);
         int line = y + PanelStyle.HEADER_HEIGHT + 4;
         PanelStyle.small(ctx, font, data.dimension().toUpperCase(java.util.Locale.ROOT), x + 4, line, WHITE);
         line += 9;
@@ -390,16 +663,36 @@ public final class CoordinatorMapScreen extends Screen {
             PanelStyle.small(ctx, font, c.reach() > 0 ? String.format("REACH %.0f BLOCKS", c.reach()) : "REACH --", x + 4, line, WHITE);
             line += 9;
             PanelStyle.small(ctx, font, "GRID " + GridRef.of(c.x(), c.z()), x + 4, line, WHITE);
-            line += 13;
+            line += 9;
+            OrderStatus order = orderOf(c);
+            if (order != null) {
+                PanelStyle.small(ctx, font, "ORDER " + RotationReadout.stateText(order.state()), x + 4, line, ORDER);
+                line += 9;
+                PanelStyle.small(ctx, font, String.format("TARGET %.0f %.0f %.0f  %s", order.targetX(), order.targetY(), order.targetZ(), order.high() ? "HIGH" : "LOW"), x + 4, line, WHITE);
+                line += 9;
+                PanelStyle.small(ctx, font, "TO GO BRG " + RotationReadout.signed(order.bearingError()) + "  ELEV " + RotationReadout.signed(order.elevationError()) + " DEG", x + 4, line, WHITE);
+                line += 9;
+                if (order.fireOnArrival()) {
+                    PanelStyle.small(ctx, font, "FIRES ON ARRIVAL", x + 4, line, AMBER);
+                    line += 9;
+                }
+            }
+            line += 4;
         } else {
             PanelStyle.small(ctx, font, "NO CANNON SELECTED", x + 4, line, GRAY);
             line += 13;
         }
+        PanelStyle.small(ctx, font, selection.size() + " SELECTED  (SHIFT-CLICK ADD, CTRL+A ALL)", x + 4, line, selection.size() > 1 ? GOLD : GRAY);
+        line += 9;
+        PanelStyle.small(ctx, font, "VOLLEY " + (impactMode ? "SYNCHRONIZED IMPACT" : "SIMULTANEOUS FIRE")
+            + (picked ? String.format("  AT %d %d", pickedX, pickedZ) : "  (PICK TARGET)"), x + 4, line, WHITE);
+        line += 13;
         PanelStyle.small(ctx, font, "CERTAINTY", x + 4, line, GOLD);
         line += 9;
         String[] legend = {"LIVE: PROBE LANDED < 30 S AGO", "CONFIRMED: SPOTTER SCAN < 30 S AGO", "STALE: OLDER, MAY HAVE CHANGED",
             "ESTIMATED: PREDICTED, NOT OBSERVED", "UNKNOWN: BLANK, NEVER OBSERVED", "HATCH: OBSERVED, NOT READABLE"};
         for (String text : legend) {
+            if (line + 8 > y + h - PanelStyle.FOOTER_HEIGHT) break;
             PanelStyle.small(ctx, font, text, x + 4, line, GRAY);
             line += 8;
         }
@@ -408,6 +701,7 @@ public final class CoordinatorMapScreen extends Screen {
         line += 9;
         String[] markers = {"FILLED SQUARE: OPERATIONAL", "HOLLOW SQUARE: REGISTERED", "DOT: UNAVAILABLE (LAST KNOWN)", "X: INVALID (DISASSEMBLED)", "TRIANGLE: SPOTTER DEPLOYMENT"};
         for (String text : markers) {
+            if (line + 8 > y + h - PanelStyle.FOOTER_HEIGHT) break;
             PanelStyle.small(ctx, font, text, x + 4, line, GRAY);
             line += 8;
         }

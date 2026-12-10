@@ -301,7 +301,7 @@ public final class SightService {
         if (resolved.problem() != null) {
             lines = List.of(resolved.problem().message());
         } else {
-            CbcBridge.Outcome outcome = CbcBridge.reference(resolved.world(), resolved.mount());
+            CbcBridge.Outcome outcome = CbcBridge.solving(resolved.world(), resolved.mount());
             if (!outcome.isOk()) {
                 lines = List.of(outcome.error());
             } else {

@@ -19,6 +19,9 @@ public final class MapSelfTest {
         testViewMath();
         testZoomAndFit();
         testLayersAndPick();
+        testTerrainPalette();
+        testRotationReadout();
+        testCannonSelection();
         System.out.println("Map core: all self-tests passed.");
     }
 
@@ -115,6 +118,78 @@ public final class MapSelfTest {
         check(MapView.nearest(points, 52, 49, 8) == 2, "exact hit");
         check(MapView.nearest(points, 200, 200, 8) == -1, "nothing within reach");
         check(MapView.nearest(List.of(), 1, 1, 8) == -1, "empty list");
+    }
+
+    private static int dist(int a, int b) {
+        return Math.abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF)) + Math.abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF)) + Math.abs((a & 0xFF) - (b & 0xFF));
+    }
+
+    private static void testTerrainPalette() {
+        int n = TerrainPalette.steps();
+        for (int i = 0; i < n; i++) {
+            check((TerrainPalette.stepColor(i) >>> 24) == 0xFF, "palette step " + i + " is opaque");
+            if (i > 0) check(dist(TerrainPalette.stepColor(i), TerrainPalette.stepColor(i - 1)) >= 45, "adjacent palette steps " + i + " are clearly different colours");
+        }
+        check(TerrainPalette.color(-1000) == TerrainPalette.stepColor(0), "clamped below");
+        check(TerrainPalette.color(1000) == TerrainPalette.stepColor(n - 1), "clamped above");
+        check(TerrainPalette.color(-TerrainPalette.RANGE) == TerrainPalette.stepColor(0), "bottom of the range is the first colour");
+        int changes = 0;
+        for (int y = -TerrainPalette.RANGE; y < TerrainPalette.RANGE; y++) {
+            if (TerrainPalette.color(y) != TerrainPalette.color(y + 1)) changes++;
+        }
+        check(changes == n - 1, "every step colour is reachable exactly once going up");
+        for (int y = -TerrainPalette.RANGE; y <= TerrainPalette.RANGE; y++) {
+            int c = TerrainPalette.color(y);
+            boolean blueDominant = (c & 0xFF) > ((c >> 16) & 0xFF) + 25 && (c & 0xFF) >= ((c >> 8) & 0xFF);
+            if (y > -TerrainPalette.RANGE / 2) check(!blueDominant, "no blue-dominant colour above the lowest quarter, y=" + y);
+        }
+        int base = TerrainPalette.color(0);
+        check(TerrainPalette.relief(base, 0) == base, "flat ground is unchanged");
+        check(TerrainPalette.relief(base, 5) != base && TerrainPalette.relief(base, -5) != base, "slopes change the colour");
+        check(TerrainPalette.relief(0xFFFFFFFF, 100) == 0xFFFFFFFF, "relief never overflows white");
+        check((TerrainPalette.relief(base, -100) >>> 24) == 0xFF, "relief stays opaque");
+    }
+
+    private static void testRotationReadout() {
+        check(RotationReadout.remaining(3.0, -7.5) == 7.5, "remaining is the larger angle");
+        check(RotationReadout.remaining(-9.0, 2.0) == 9.0, "remaining ignores the sign");
+        check(RotationReadout.remaining(Double.NaN, -4.0) == 4.0 && RotationReadout.remaining(5.0, Double.NaN) == 5.0, "one unknown angle");
+        check(Double.isNaN(RotationReadout.remaining(Double.NaN, Double.NaN)), "both unknown");
+        check(RotationReadout.label(RotationReadout.TURNING, 12.34, false).equals("TURN 12.3"), "turning label");
+        check(RotationReadout.label(RotationReadout.TURNING, Double.NaN, false).equals("TURN --"), "turning label before the first tick");
+        check(RotationReadout.label(RotationReadout.TURNING, 1.0, true).equals("TURN 1.0 > FIRE"), "fire on arrival is shown");
+        check(RotationReadout.label(RotationReadout.WAITING_POWER, 5.0, false).equals("NO POWER"), "no power label");
+        check(RotationReadout.label(RotationReadout.HELD, 5.0, true).equals("HELD > FIRE"), "held label");
+        check(RotationReadout.stateText(RotationReadout.WAITING_POWER).contains("POWER") && RotationReadout.stateText(RotationReadout.TURNING).equals("TURNING"), "state text");
+        check(RotationReadout.signed(2.04).equals("+2.0") && RotationReadout.signed(-0.5).equals("-0.5") && RotationReadout.signed(Double.NaN).equals("--"), "signed angles");
+    }
+
+    private static void testCannonSelection() {
+        CannonSelection s = new CannonSelection();
+        check(s.isEmpty() && s.primary() == null && s.size() == 0, "starts empty");
+        s.clickCannon("a", false);
+        check(s.size() == 1 && "a".equals(s.primary()) && s.contains("a"), "a plain click selects one");
+        s.clickCannon("b", false);
+        check(s.size() == 1 && !s.contains("a") && "b".equals(s.primary()), "a plain click on another replaces the selection");
+        s.clickCannon("a", true);
+        s.clickCannon("c", true);
+        check(s.size() == 3 && "c".equals(s.primary()) && s.keys().equals(java.util.List.of("b", "a", "c")), "additive clicks add, in order");
+        s.clickCannon("c", true);
+        check(s.size() == 2 && !s.contains("c") && "a".equals(s.primary()), "additive click on a selected cannon removes it, and the primary moves back");
+        s.clickCannon("b", true);
+        check(s.size() == 1 && "a".equals(s.primary()), "removing a non-primary keeps the primary");
+        s.clickEmpty(true);
+        check(s.size() == 1, "an additive click on empty map keeps the selection");
+        s.clickEmpty(false);
+        check(s.isEmpty() && s.primary() == null, "a plain click on empty map clears");
+        s.selectAll(java.util.List.of("x", "y", "z"));
+        check(s.size() == 3 && "z".equals(s.primary()), "select all");
+        s.retain(java.util.List.of("y", "q"));
+        check(s.size() == 1 && s.contains("y") && "y".equals(s.primary()), "a refresh drops cannons that are gone and re-picks the primary");
+        s.retain(java.util.List.of());
+        check(s.isEmpty() && s.primary() == null, "all gone");
+        s.selectAll(java.util.List.of());
+        check(s.isEmpty() && s.primary() == null, "select all of nothing");
     }
 
     private static boolean near(double a, double b) { return Math.abs(a - b) < 1.0e-9; }

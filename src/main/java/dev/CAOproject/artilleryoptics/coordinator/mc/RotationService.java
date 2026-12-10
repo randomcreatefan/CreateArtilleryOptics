@@ -57,6 +57,8 @@ public final class RotationService {
         final AxisCalibration yaw = new AxisCalibration();
         final AxisCalibration pitch = new AxisCalibration();
         int ticks, pendingTicks, waitedForPower;
+        double bearingError = Double.NaN, elevationError = Double.NaN;
+        int state = dev.CAOproject.artilleryoptics.map.RotationReadout.TURNING;
         String cannon;
         CannonIdentity identity;
     }
@@ -75,6 +77,16 @@ public final class RotationService {
 
     public static boolean hasOrder(CannonIdentity cannon) {
         return ORDERS.values().stream().anyMatch(o -> o.cannon.equals(cannon.format()));
+    }
+
+    /** What the map shows for one cannon's order: null when it has none. Read only; the numbers are those of the last tick. */
+    public static OrderStatus statusOf(CannonIdentity cannon) {
+        for (Order o : ORDERS.values()) {
+            if (o.identity == null || !o.identity.equals(cannon)) continue;
+            return new OrderStatus(cannon.x(), cannon.y(), cannon.z(), cannon.generation(), o.tx, o.ty, o.tz, o.high, o.fireOnArrival,
+                (float) o.bearingError, (float) o.elevationError, o.state);
+        }
+        return null;
     }
 
     public static List<String> describe() {
@@ -145,7 +157,7 @@ public final class RotationService {
 
     /** Solves the order against the reference load; null on success, otherwise why not. */
     private static String solve(ServerWorld world, CannonMountBlockEntity mount, Order o) {
-        CbcBridge.Outcome outcome = CbcBridge.reference(world, mount);
+        CbcBridge.Outcome outcome = CbcBridge.solving(world, mount);
         if (!outcome.isOk()) return outcome.error();
         CbcBridge.Snapshot s = outcome.snapshot();
         SolveResult r = FiringSolver.solve(s.input().ballisticProfile(), s.input().chargePowerAsLaunchSpeed(), s.minElevationDegrees(),
@@ -177,7 +189,10 @@ public final class RotationService {
         for (Iterator<Order> it = ORDERS.values().iterator(); it.hasNext();) {
             Order o = it.next();
             if (!cfg.enabled()) { it.remove(); continue; }
-            if (o.holds && VolleyService.mustWait(server, o.identity)) continue;
+            if (o.holds && VolleyService.mustWait(server, o.identity)) {
+                o.state = dev.CAOproject.artilleryoptics.map.RotationReadout.HELD;
+                continue;
+            }
             ServerWorld world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, o.dimension));
             if (world == null || !world.isChunkLoaded(o.pos.getX() >> 4, o.pos.getZ() >> 4)
                 || !(world.getBlockEntity(o.pos) instanceof CannonMountBlockEntity mount) || !CbcBridge.isAssembledBigCannon(mount)) {
@@ -188,6 +203,7 @@ public final class RotationService {
             if (cfg.requireKineticPower()
                     && Math.abs(mount.getPitchSpeed()) < 1.0e-3F
                     && Math.abs(mount.getYawSpeed()) < 1.0e-3F) {
+                o.state = dev.CAOproject.artilleryoptics.map.RotationReadout.WAITING_POWER;
                 if (++o.waitedForPower > MAX_WAIT_FOR_POWER_TICKS) {
                     notify(server, o, "order cancelled: the mount has had no kinetic power for 60 s.");
                     it.remove();
@@ -220,6 +236,9 @@ public final class RotationService {
                 it.remove();
                 continue;
             }
+            o.state = dev.CAOproject.artilleryoptics.map.RotationReadout.TURNING;
+            o.bearingError = AimController.angleDiff(o.bearing, bearing);
+            o.elevationError = o.elevation - elevation;
             AimController.Step step = AimController.step(new AimController.Pose(bearing, elevation), new AimController.Pose(o.bearing, o.elevation),
                 yawStep, pitchStep, o.minElevation, o.maxElevation);
             if (step.arrived()) {

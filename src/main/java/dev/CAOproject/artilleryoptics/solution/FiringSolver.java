@@ -11,12 +11,12 @@ import dev.CAOproject.artilleryoptics.sim.Vec3d;
 
 /**
  * Firing solutions for one target, from the project's own validated ballistics (Ballistics over CbcPhysics): no new solver, nothing
- * from CBC. The target is a point; the landing plane is its height. Elevations are the cannon's own limits (at least 1 degree, at most
- * 60), the loaded charge's launch speed is the only speed used. Both branches are offered when they exist: LOW (flat, below the
+ * from CBC. The target is a point; the landing plane is its height. Elevations are the cannon's own limits (depression included, at most
+ * 60), the given load's launch speed is the only speed used. Both branches are offered when they exist: LOW (flat, below the
  * elevation of greatest range) and HIGH (lofted, above it). Pure; no Minecraft classes.
  */
 public final class FiringSolver {
-    public static final double MIN_DEGREES = 1.0;
+    public static final double MIN_DEGREES = -60.0;
     public static final double MAX_DEGREES = 60.0;
     private static final double SCAN_STEP = 0.25;
 
@@ -39,7 +39,7 @@ public final class FiringSolver {
             return new SolveResult(SolveResult.Status.INVALID_INPUT, distance, bearing, altitude, Double.NaN, Double.NaN, List.of());
         }
 
-        double lo = Math.max(cannonMinDegrees, MIN_DEGREES);
+        double lo = Math.max(cannonMinDegrees, MIN_DEGREES); // the mount's own depression limit
         double hi = Math.min(cannonMaxDegrees, MAX_DEGREES);
         double start = lo;
         while (start <= hi && Ballistics.rangeToAltitude(profile, launchSpeed, start, altitude) < 0.0) start += SCAN_STEP;
@@ -59,13 +59,18 @@ public final class FiringSolver {
             return new SolveResult(SolveResult.Status.MAY_BE_OOR, distance, bearing, altitude, minRange, peakRange,
                 List.of(solution(FiringSolution.Branch.LOW, profile, launchSpeed, peak, altitude, scatterFar)));
         }
-        if (distance < minRange) {
+        // Nearer than any falling shot can land: a direct shot may still pass through the target on the way up.
+        double scatterNear = distance * Math.tan(Math.toRadians(Math.max(0.0, maxScatterDegrees)));
+        FiringSolution direct = distance < startRange ? direct(profile, launchSpeed, altitude, distance, lo, peak, scatterNear) : null;
+        if (distance < minRange && direct == null) {
             return new SolveResult(SolveResult.Status.TOO_CLOSE, distance, bearing, altitude, minRange, peakRange, List.of());
         }
 
         double scatter = distance * Math.tan(Math.toRadians(Math.max(0.0, maxScatterDegrees)));
         List<FiringSolution> solutions = new ArrayList<>();
-        if (distance >= startRange) {
+        if (direct != null) {
+            solutions.add(direct);
+        } else if (distance >= startRange) {
             double e = bisect(profile, launchSpeed, altitude, distance, start, peak, true);
             solutions.add(solution(FiringSolution.Branch.LOW, profile, launchSpeed, e, altitude, scatter));
         }
@@ -74,6 +79,24 @@ public final class FiringSolver {
             solutions.add(solution(FiringSolution.Branch.HIGH, profile, launchSpeed, e, altitude, scatter));
         }
         return new SolveResult(SolveResult.Status.SOLVED, distance, bearing, altitude, minRange, peakRange, solutions);
+    }
+
+    /** The flat elevation whose trajectory is at the target's height when it is at the target's distance, or null. */
+    private static FiringSolution direct(BallisticProfile profile, double speed, double altitude, double distance, double a, double b,
+                                         double scatter) {
+        double[] low = Ballistics.atDistance(profile, speed, a, distance);
+        double[] top = Ballistics.atDistance(profile, speed, b, distance);
+        if (top == null || top[0] < altitude || (low != null && low[0] > altitude)) return null;
+        double lo = a;
+        double hi = b;
+        for (int i = 0; i < 60; i++) {
+            double mid = (lo + hi) / 2.0;
+            double[] p = Ballistics.atDistance(profile, speed, mid, distance);
+            if (p == null || p[0] < altitude) lo = mid; else hi = mid;
+        }
+        double e = (lo + hi) / 2.0;
+        double[] p = Ballistics.atDistance(profile, speed, e, distance);
+        return p == null ? null : new FiringSolution(FiringSolution.Branch.LOW, e, p[1], scatter);
     }
 
     private static FiringSolution solution(FiringSolution.Branch branch, BallisticProfile profile, double speed, double elevation,
