@@ -163,14 +163,15 @@ public final class BandSelfTest {
         }
         check(!BandPlanner.envelope(HE, 8.0, -30.0, 60.0, 500.0).usable(), "ground above anything the shell can reach has no envelope");
         check(BandPlanner.envelope(HE, 8.0, -30.0, 60.0).minRange() == BandPlanner.envelope(HE, 8.0, -30.0, 60.0, 0.0).minRange(), "the 4-argument form is the level case");
-        // Nothing closer than 100 blocks is planned: those shots are aimed by eye.
-        check(level.minRange() == BandPlanner.MIN_RANGE, "on level ground the envelope starts at 100 blocks, not at the 1 degree range (42.5)");
+        // There is no 100 block floor any more: on level ground the envelope starts at the 1 degree range (about 42.5 blocks).
+        check(Math.abs(level.minRange() - Ballistics.levelRange(HE, 8.0, 1.0)) < 1.0e-6, "on level ground the envelope starts at the 1 degree range");
+        check(level.minRange() < 100.0, "and that is nearer than 100 blocks: " + level.minRange());
         for (BandPlanner.PlannedProbe p : BandPlanner.plan(HE, 8.0, level, BandAllocation.automatic(30))) {
-            check(p.targetRange() >= BandPlanner.MIN_RANGE, "no probe is planned nearer than 100 blocks: " + p.targetRange());
-            check(Math.abs(Ballistics.levelRange(HE, 8.0, p.elevationDegrees()) - p.targetRange()) < 0.05, "and each still reaches its target");
+            check(p.targetRange() >= level.minRange() - 1.0e-9, "no probe is planned nearer than the envelope start: " + p.targetRange());
+            check(Math.abs(Ballistics.levelRange(HE, 8.0, p.elevationDegrees()) - p.targetRange()) < 0.05, "and each reaches its target");
         }
-        check(!BandPlanner.envelope(HE, 2.0, -30.0, 60.0).usable(), "a charge that cannot reach 100 blocks has no envelope");
-        check(low.minRange() > BandPlanner.MIN_RANGE, "with the ground well below the muzzle the 1 degree floor already starts beyond 100");
+        check(!BandPlanner.envelope(HE, 0.0, -30.0, 60.0).usable(), "no speed, no envelope");
+        check(low.minRange() > 100.0, "with the ground well below the muzzle the 1 degree floor already starts beyond 100");
     }
 
     private static void testTerrainReference() {

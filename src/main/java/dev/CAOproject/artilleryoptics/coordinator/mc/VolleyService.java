@@ -50,6 +50,8 @@ public final class VolleyService {
         int fired;
         boolean firing;
         int ticks;
+        int readyWait;
+        boolean readyAnnounced;
     }
 
     private static final Map<String, Volley> VOLLEYS = new HashMap<>();
@@ -65,25 +67,44 @@ public final class VolleyService {
                                PunchCard.Timing timing) {
         if (VOLLEYS.containsKey(coordinator.id())) return "A volley is already running; stop it first.";
         MinecraftServer server = player.getServer();
+        List<TargetService.Plan> targets = new ArrayList<>();
+        for (CannonIdentity cannon : cannons) targets.add(TargetService.plan(server, coordinator, cannon, coords));
+        return begin(player, coordinator, cannons, targets, timing, false);
+    }
+
+    /**
+     * A volley from ready-made per-cannon targets (a punch card): {@code targets.get(i)} belongs to {@code cannons.get(i)}. With
+     * {@code replaceOrders} a cannon's existing rotation order is replaced instead of making that cannon busy.
+     */
+    public static String startFromTargets(ServerPlayerEntity player, Coordinator coordinator, List<CannonIdentity> cannons,
+                                          List<TargetService.Plan> targets, PunchCard.Timing timing, boolean replaceOrders) {
+        if (VOLLEYS.containsKey(coordinator.id())) return "A volley is already running; stop it first.";
+        if (cannons.size() != targets.size()) return "Internal error: " + cannons.size() + " cannons but " + targets.size() + " targets.";
+        return begin(player, coordinator, cannons, targets, timing, replaceOrders);
+    }
+
+    private static String begin(ServerPlayerEntity player, Coordinator coordinator, List<CannonIdentity> cannons,
+                                List<TargetService.Plan> targets, PunchCard.Timing timing, boolean replaceOrders) {
+        MinecraftServer server = player.getServer();
         Volley v = new Volley();
         v.player = player.getUuid();
         v.coordinatorId = coordinator.id();
         v.policy = VolleyConfig.abortPolicy();
         boolean skip = v.policy == VolleyPlanner.AbortPolicy.SKIP_FAILED;
         List<VolleyPlanner.Shot> shots = new ArrayList<>();
-        List<TargetService.Plan> targets = new ArrayList<>();
         StringBuilder problems = new StringBuilder();
-        for (CannonIdentity cannon : cannons) {
-            boolean busy = RotationService.hasOrder(cannon);
-            TargetService.Plan target = TargetService.plan(server, coordinator, cannon, coords);
+        for (int i = 0; i < cannons.size(); i++) {
+            CannonIdentity cannon = cannons.get(i);
+            boolean busy = !replaceOrders && RotationService.hasOrder(cannon);
+            TargetService.Plan target = targets.get(i);
             CannonMountBlockEntity mount = mountOf(server, cannon);
-            boolean ready = !busy && mount != null && ready(server, cannon, mount);
-            targets.add(target);
+            // Planned when the cannon exists and its identity is valid; being loaded and running is waited for (READY_WAIT) before the first shot.
+            boolean ready = !busy && mount != null && CannonIdentityStore.get(server).registry().isValid(cannon);
             shots.add(new VolleyPlanner.Shot(cannon.format(), ready ? VolleyPlanner.Readiness.READY : VolleyPlanner.Readiness.NOT_READY,
                 target.ok() ? target.flightTicks() : Double.NaN));
             if (busy) problems.append(" ").append(cannon.format()).append(": already has a rotation order.");
             else if (!target.ok()) problems.append(" ").append(cannon.format()).append(": ").append(target.message()).append(".");
-            else if (!ready) problems.append(" ").append(cannon.format()).append(": not loaded, assembled and ready.");
+            else if (!ready) problems.append(" ").append(cannon.format()).append(": not loaded or its identity is no longer valid.");
         }
         VolleyPlanner.Plan plan = VolleyPlanner.plan(shots, timing, v.policy);
         if (!plan.ok()) return plan.message() + "." + problems;
@@ -133,6 +154,12 @@ public final class VolleyService {
     private static boolean ready(MinecraftServer server, CannonIdentity c, CannonMountBlockEntity mount) {
         return CannonIdentityStore.get(server).registry().isValid(c) && CbcBridge.isAssembledBigCannon(mount) && mount.isRunning()
             && CbcBridge.snapshot((ServerWorld) mount.getWorld(), mount).isOk();
+    }
+
+    /** The cannon exists but is not (yet) assembled, running and loaded: the case a volley waits a few seconds for. */
+    private static boolean unready(MinecraftServer server, CannonIdentity c) {
+        CannonMountBlockEntity mount = mountOf(server, c);
+        return mount != null && !ready(server, c, mount);
     }
 
     private static boolean onTarget(CannonMountBlockEntity mount, TargetService.Plan t) {
@@ -200,16 +227,31 @@ public final class VolleyService {
             if (!v.firing && v.members.stream().anyMatch(m -> !mustWait(server, m.cannon()))) {
                 boolean turning = v.members.stream().anyMatch(m -> !mustWait(server, m.cannon()) && RotationService.hasOrder(m.cannon()));
                 if (!turning || ++v.ticks > MAX_AIM_TICKS) {
-                    // Preflight everyone before the first shot.
+                    // Preflight everyone before the first shot. A cannon that is merely not ready yet is waited for, at most
+                    // VolleyConfig.readyWaitTicks() (5 s), counted from the moment everything has finished turning.
+                    boolean waiting = false;
+                    int limit = VolleyConfig.readyWaitTicks();
                     for (Iterator<Member> it = v.members.iterator(); abort == null && it.hasNext();) {
                         Member m = it.next();
                         if (mustWait(server, m.cannon())) continue; // checked when it fires
                         String why = RotationService.hasOrder(m.cannon()) ? m.cannon().format() + " took too long to aim"
                             : !registered(server, v, m) ? m.cannon().format() + " was removed from the Coordinator" : check(server, m);
+                        if (why != null && !RotationService.hasOrder(m.cannon()) && v.readyWait < limit && unready(server, m.cannon())) {
+                            waiting = true;
+                            continue;
+                        }
                         if (why != null) abort = fail(server, v, it, m, why);
                     }
-                    v.firing = abort == null;
-                    v.ticks = 0;
+                    if (abort == null && waiting) {
+                        if (!v.readyAnnounced) {
+                            v.readyAnnounced = true;
+                            tell(server, v, "Waiting up to " + (limit / 20) + " s for cannons to become ready.");
+                        }
+                        v.readyWait++;
+                    } else {
+                        v.firing = abort == null;
+                        v.ticks = 0;
+                    }
                 }
             }
             if (abort == null && v.firing) {

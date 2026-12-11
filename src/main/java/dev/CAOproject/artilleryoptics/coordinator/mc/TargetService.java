@@ -37,7 +37,60 @@ public final class TargetService {
     public record Plan(boolean ok, String message, double x, double y, double z, boolean high,
                        double bearing, double elevation, double flightTicks) {}
 
+    /**
+     * {@link #planFor}: {@code plan} is the order to give (ok false and a message when the cannon or the solution is missing); {@code clearance} is
+     * how the stored arc fares against known terrain (null when there was no solution); {@code warning} is non-null only when the arc is BLOCKED
+     * by known terrain or may be out of range. A warning does not stop the order: the caller decides.
+     */
+    public record Exact(Plan plan, Clearance.Status clearance, String warning) {}
+
     private TargetService() {}
+
+    /**
+     * Solves an explicit point (a punch card entry: the point is used as stored, no surface lookup) on the stored LOW or HIGH arc and checks that
+     * arc against known terrain now. Unlike {@link #plan} it never swaps the arc: a blocked arc is reported, not replaced.
+     */
+    public static Exact planFor(MinecraftServer server, Coordinator coordinator, CannonIdentity cannon, double x, double y, double z, boolean high) {
+        IntelligenceHistory history = HistoryStore.get(server).existing(HistoryStore.key(coordinator.id(), cannon.dimension()));
+        TerrainHeights recorded = new HistoryTerrainHeights(history == null ? new IntelligenceHistory() : history);
+        Identifier dimension = Identifier.tryParse(cannon.dimension());
+        ServerWorld world = dimension == null ? null : server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimension));
+        BlockPos pos = new BlockPos(cannon.x(), cannon.y(), cannon.z());
+        if (world == null || !world.isChunkLoaded(pos.getX() >> 4, pos.getZ() >> 4)
+            || !(world.getBlockEntity(pos) instanceof CannonMountBlockEntity mount)) {
+            return failed("The cannon is not loaded.");
+        }
+        TerrainHeights ground = ground(world, recorded);
+        CbcBridge.Outcome outcome = CbcBridge.solving(world, mount);
+        if (!outcome.isOk()) return failed(outcome.error());
+        CbcBridge.Snapshot s = outcome.snapshot();
+        SolveResult r = FiringSolver.solve(s.input().ballisticProfile(), s.input().chargePowerAsLaunchSpeed(), s.minElevationDegrees(),
+            s.maxElevationDegrees(), s.maxScatterDegrees(), s.input().muzzlePosition(), new Vec3d(x, y, z));
+        if (!r.solved()) return failed("No solution: " + String.join("; ", SolutionFormat.compact(r)));
+        FiringSolution chosen = null;
+        for (FiringSolution sol : r.solutions()) {
+            if ((sol.branch() == FiringSolution.Branch.HIGH) == high) chosen = sol;
+        }
+        if (chosen == null) return failed("No " + (high ? "HIGH" : "LOW") + " solution for that target (the other arc exists or the limit prevents it)");
+        Clearance.Result c = Clearance.check(s.input().ballisticProfile(), s.input().chargePowerAsLaunchSpeed(), chosen.elevationDegrees(),
+            s.input().muzzlePosition(), r.bearingDegrees(), r.horizontalDistance(), r.altitude(), ground);
+        StringBuilder warning = new StringBuilder();
+        if (c.status() == Clearance.Status.BLOCKED) {
+            warning.append(String.format(Locale.ROOT, "%s arc BLOCKED %.0f blocks out (ground %.0f, shell %.0f)", chosen.branch(),
+                c.blockedAtDistance(), c.terrainTop(), c.shellY()));
+        }
+        if (r.status() == SolveResult.Status.MAY_BE_OOR) {
+            if (warning.length() > 0) warning.append("; ");
+            warning.append("MAY BE OOR");
+        }
+        String clear = c.status() == Clearance.Status.CLEAR ? "clear of known ground"
+            : c.status() == Clearance.Status.BLOCKED ? "blocked by known ground" : "no terrain data on the path";
+        Plan plan = new Plan(true, String.format(Locale.ROOT, "%s arc, elevation %.2f, %s", chosen.branch(), chosen.elevationDegrees(), clear),
+            x, y, z, high, r.bearingDegrees(), chosen.elevationDegrees(), chosen.flightTicks());
+        return new Exact(plan, c.status(), warning.length() == 0 ? null : warning.toString());
+    }
+
+    private static Exact failed(String message) { return new Exact(no(message), null, null); }
 
     public static Plan plan(MinecraftServer server, Coordinator coordinator, CannonIdentity cannon, String text) {
         IntelligenceHistory history = HistoryStore.get(server).existing(HistoryStore.key(coordinator.id(), cannon.dimension()));

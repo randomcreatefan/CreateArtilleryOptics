@@ -45,6 +45,13 @@ public final class RotationService {
     private static final int RESOLVE_INTERVAL_TICKS = 5;
     private static final int MAX_PENDING_TICKS = 40;
     private static final int MAX_WAIT_FOR_POWER_TICKS = 1200;
+    /** Within this many degrees on both axes the order is settling: the target is no longer re-solved. */
+    private static final double SETTLE_BAND_DEGREES = 0.5;
+    /** Ticks spent settling (inside the band, tight tolerance not reached) before the order ends with its residual error. */
+    private static final int SETTLE_TICKS = 20;
+    /** Inside this many degrees only a fraction of the error is commanded per tick, so lag in the measured pose cannot overshoot. */
+    private static final double SLOW_ZONE_DEGREES = 2.0;
+    private static final double SLOW_ZONE_GAIN = 0.5;
 
     private static final class Order {
         UUID player;
@@ -56,7 +63,7 @@ public final class RotationService {
         double bearing, elevation, minElevation, maxElevation;
         final AxisCalibration yaw = new AxisCalibration();
         final AxisCalibration pitch = new AxisCalibration();
-        int ticks, pendingTicks, waitedForPower;
+        int ticks, pendingTicks, waitedForPower, settleTicks;
         double bearingError = Double.NaN, elevationError = Double.NaN;
         int state = dev.CAOproject.artilleryoptics.map.RotationReadout.TURNING;
         String cannon;
@@ -218,7 +225,7 @@ public final class RotationService {
                 continue;
             }
             o.ticks++;
-            if (o.ticks % RESOLVE_INTERVAL_TICKS == 1) {
+            if (o.ticks % RESOLVE_INTERVAL_TICKS == 1 && o.settleTicks == 0) {
                 String why = solve(world, mount, o);
                 if (why != null) {
                     notify(server, o, "order cancelled: " + why);
@@ -241,22 +248,35 @@ public final class RotationService {
             o.elevationError = o.elevation - elevation;
             AimController.Step step = AimController.step(new AimController.Pose(bearing, elevation), new AimController.Pose(o.bearing, o.elevation),
                 yawStep, pitchStep, o.minElevation, o.maxElevation);
-            if (step.arrived()) {
+            o.settleTicks = Math.max(Math.abs(o.bearingError), Math.abs(step.targetElevation() - elevation)) <= SETTLE_BAND_DEGREES
+                ? o.settleTicks + 1 : 0;
+            if (o.ticks % 20 == 0) {
+                ArtilleryOptics.LOGGER.debug("[rotation] {} err bearing {} elevation {} settle {}", o.cannon,
+                    String.format("%.3f", o.bearingError), String.format("%.3f", step.targetElevation() - elevation), o.settleTicks);
+            }
+            boolean settled = o.settleTicks >= SETTLE_TICKS;
+            if (step.arrived() || settled) {
+                if (settled && !step.arrived()) {
+                    ArtilleryOptics.LOGGER.info("[rotation] {} settled with residual error bearing {} elevation {} (tight tolerance never reached)",
+                        o.cannon, String.format("%.3f", o.bearingError), String.format("%.3f", step.targetElevation() - elevation));
+                }
                 String fired = o.fireOnArrival ? RemoteFire.press(world, mount) : null;
                 notify(server, o, String.format("in position: bearing %.2f, elevation %.2f.", bearing, elevation)
                     + (o.fireOnArrival ? (fired == null ? " Fired." : " Not fired: " + fired) : ""));
                 it.remove();
                 continue;
             }
+            double dBearing = Math.abs(step.dBearing()) < SLOW_ZONE_DEGREES ? step.dBearing() * SLOW_ZONE_GAIN : step.dBearing();
+            double dElevation = Math.abs(step.dElevation()) < SLOW_ZONE_DEGREES ? step.dElevation() * SLOW_ZONE_GAIN : step.dElevation();
             float newYaw = angles[0];
             float newPitch = angles[1];
-            if (!o.yaw.waiting() && Math.abs(step.dBearing()) > 1.0e-9) {
-                double d = o.yaw.calibrated() ? step.dBearing() : Math.max(-AimController.CALIBRATION_STEP_DEGREES, Math.min(AimController.CALIBRATION_STEP_DEGREES, step.dBearing()));
+            if (!o.yaw.waiting() && Math.abs(dBearing) > 1.0e-9) {
+                double d = o.yaw.calibrated() ? dBearing : Math.max(-AimController.CALIBRATION_STEP_DEGREES, Math.min(AimController.CALIBRATION_STEP_DEGREES, dBearing));
                 o.yaw.commanded(bearing, d * o.yaw.sign());
                 newYaw += (float) (d * o.yaw.sign());
             }
-            if (!o.pitch.waiting() && Math.abs(step.dElevation()) > 1.0e-9) {
-                double d = o.pitch.calibrated() ? step.dElevation() : Math.max(-AimController.CALIBRATION_STEP_DEGREES, Math.min(AimController.CALIBRATION_STEP_DEGREES, step.dElevation()));
+            if (!o.pitch.waiting() && Math.abs(dElevation) > 1.0e-9) {
+                double d = o.pitch.calibrated() ? dElevation : Math.max(-AimController.CALIBRATION_STEP_DEGREES, Math.min(AimController.CALIBRATION_STEP_DEGREES, dElevation));
                 o.pitch.commanded(elevation, d * o.pitch.sign());
                 newPitch += (float) (d * o.pitch.sign());
             }

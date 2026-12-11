@@ -8,6 +8,7 @@ import java.util.List;
 
 import dev.CAOproject.artilleryoptics.coordinator.Coordinator;
 import dev.CAOproject.artilleryoptics.coordinator.Registration;
+import dev.CAOproject.artilleryoptics.identity.CannonIdentity;
 import dev.CAOproject.artilleryoptics.item.PunchCardStack;
 import dev.CAOproject.artilleryoptics.punchcard.PunchCard;
 import dev.CAOproject.artilleryoptics.punchcard.PunchCardCodec;
@@ -49,14 +50,22 @@ public final class PunchCardService {
         return why != null ? "Not recorded: " + why : "Recorded " + entries.size() + " cannon(s) onto the card as \"" + name + "\".";
     }
 
-    /** Orders every cannon on the card that is registered on this Coordinator; with fire, each fires once in position. */
+    /**
+     * Uses the card on this Coordinator. Each entry is checked against known terrain now and a blocked arc is flagged in the reply, never
+     * silently replaced. Without fire the registered cannons only turn (a card replaces any rotation order a cannon already has). With fire
+     * (the caller has taken the explicit confirmation) the cannons go to the volley service with the card's timing, flags or not: the
+     * volley turns them, waits up to a few seconds for unready ones, checks each again and fires on its schedule.
+     */
     public static String apply(ServerPlayerEntity player, ItemStack card, ItemStack coordinatorStack, boolean fire) {
         PunchCardCodec.Result r = PunchCardStack.read(card);
         if (!r.ok()) return String.join("; ", r.problems()) + ".";
         Coordinator coordinator = authorized(player, coordinatorStack);
         if (coordinator == null) return "You are not authorized on that Coordinator.";
-        int ordered = 0;
         List<String> skipped = new ArrayList<>();
+        List<String> flags = new ArrayList<>();
+        List<CannonIdentity> cannons = new ArrayList<>();
+        List<TargetService.Plan> targets = new ArrayList<>();
+        int ordered = 0;
         for (PunchCard.Entry e : r.card().entries()) {
             Registration match = null;
             for (Registration reg : coordinator.registrations()) {
@@ -68,13 +77,38 @@ public final class PunchCardService {
             }
             if (match == null) { skipped.add(e.cannon().format() + " (not registered here)"); continue; }
             if (match.cannon().generation() != e.cannon().generation()) { skipped.add(e.cannon().format() + " (rebuilt since: now generation " + match.cannon().generation() + ")"); continue; }
-            String result = RotationService.order(player, coordinator, match.cannon(), e.x(), e.y(), e.z(), e.branch() == PunchCard.Branch.HIGH, fire);
-            if (result.startsWith(match.cannon().format())) ordered++;
-            else skipped.add(e.cannon().format() + " (" + result + ")");
+            CannonIdentity cannon = match.cannon();
+            boolean high = e.branch() == PunchCard.Branch.HIGH;
+            TargetService.Exact exact = TargetService.planFor(player.getServer(), coordinator, cannon, e.x(), e.y(), e.z(), high);
+            if (exact.warning() != null) flags.add(cannon.format() + ": " + exact.warning());
+            if (fire) {
+                if (!exact.plan().ok()) { skipped.add(cannon.format() + " (" + exact.plan().message() + ")"); continue; }
+                cannons.add(cannon);
+                targets.add(exact.plan());
+            } else {
+                String result = RotationService.order(player, coordinator, cannon, e.x(), e.y(), e.z(), high, false);
+                if (result.startsWith(cannon.format())) ordered++;
+                else skipped.add(cannon.format() + " (" + result + ")");
+            }
         }
-        String head = "Card \"" + r.card().name() + "\": " + ordered + " of " + r.card().entries().size() + " cannon(s) ordered"
-            + (fire ? ", each fires once in position" : ", not firing")
-            + ". Timing " + r.card().timing() + " is not applied yet: orders start now.";
-        return skipped.isEmpty() ? head : head + " Skipped: " + String.join("; ", skipped) + ".";
+        String head;
+        if (fire) {
+            if (cannons.isEmpty()) {
+                head = "Card \"" + r.card().name() + "\": no cannon on it could be ordered.";
+            } else {
+                head = "Card \"" + r.card().name() + "\": fire confirmed, " + cannons.size() + " of " + r.card().entries().size()
+                    + " cannon(s) handed to the volley (" + r.card().timing() + "). "
+                    + VolleyService.startFromTargets(player, coordinator, cannons, targets, r.card().timing(), true);
+            }
+        } else {
+            head = "Card \"" + r.card().name() + "\": " + ordered + " of " + r.card().entries().size() + " cannon(s) turning, not firing.";
+        }
+        StringBuilder out = new StringBuilder(head);
+        if (!flags.isEmpty()) {
+            out.append(" FLAGGED: ").append(String.join("; ", flags)).append(".");
+            if (!fire) out.append(" Fire confirm would go ahead regardless.");
+        }
+        if (!skipped.isEmpty()) out.append(" Skipped: ").append(String.join("; ", skipped)).append(".");
+        return out.toString();
     }
 }

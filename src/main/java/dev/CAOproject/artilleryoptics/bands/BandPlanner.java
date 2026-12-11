@@ -25,8 +25,6 @@ public final class BandPlanner {
     public static final double MIN_USABLE_DEGREES = 1.0;
     public static final double HARD_MAX_DEGREES = 60.0;
     public static final double ENVELOPE_CAP = 600.0;
-    /** Nothing closer than this is planned: targets nearer than 100 blocks are aimed by eye; this addon is about long range cannon play in the game. */
-    public static final double MIN_RANGE = 100.0;
     private static final double SCAN_STEP = 0.25;
 
     private BandPlanner() {}
@@ -62,7 +60,8 @@ public final class BandPlanner {
         if (start > hi) return new Envelope(false, 0, 0, lo, lo, lo, altitude);
         double peak = Ballistics.peakRangeElevation(profile, launchSpeed, start, hi, SCAN_STEP, altitude);
         double peakRange = Ballistics.rangeToAltitude(profile, launchSpeed, peak, altitude);
-        double minRange = Math.max(Ballistics.rangeToAltitude(profile, launchSpeed, start, altitude), MIN_RANGE);
+        // No minimum distance of its own (the old 100 block floor is gone): the envelope starts where the 1 degree floor lets a shell land.
+        double minRange = Ballistics.rangeToAltitude(profile, launchSpeed, start, altitude);
         double maxRange = Math.min(peakRange, ENVELOPE_CAP);
         if (peak < 0 || minRange < 0 || maxRange <= minRange + 1.0) return new Envelope(false, 0, 0, lo, lo, lo, altitude);
         return new Envelope(true, minRange, maxRange, start, peak, peak, altitude);

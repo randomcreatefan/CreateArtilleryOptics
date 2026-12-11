@@ -26,9 +26,9 @@ Written and unit-tested (pure core and file handling), **not compiled through Lo
 ## R28: item and use (uncompiled, not run in game)
 - **Item** `artillery_optics:punch_card` (stack of 1, creative tab, placeholder paper sprite). It stores the card's JSON in its NBT ("Card"), revalidated on every read; an item card holds at most 64 entries (NBT string limit), bigger plans stay files.
 - **Use:** with a Coordinator in the other hand, use turns every registered cannon on the card to its target (no firing); sneak + use records the Coordinator's current aim orders onto the card (timing SIMULTANEOUS_FIRE). Without a Coordinator, use shows the card summary.
-- **Commands** (`/artilleryoptics coordinator card ...`): `list` (files in config/artillery_optics/punch_cards), `import <file>` (file onto the held card), `export` (held card to a file, never overwrites), `fire confirm` (card in one hand and Coordinator in the other: order the cannons and each fires once in position).
+- **Commands** (`/artilleryoptics coordinator card ...`): `list` (files in config/artillery_optics/punch_cards), `import <file>` (file onto the held card), `export` (held card to a file, never overwrites), `fire confirm` (card in one hand and Coordinator in the other: a volley with the card's timing).
 - **Rules kept:** a card grants nothing; the player must be authorized on the Coordinator, each cannon must be registered on it with the same generation (a rebuilt cannon is skipped and reported), and every order goes through the normal rotation checks. Skipped entries are listed.
-- **Not applied yet:** the card's timing mode. Volleys (M12) are not built, so SYNCHRONIZED_IMPACT is stored but orders always start at once.
+- **Timing (patch 0020):** `fire confirm` hands the cannons to `VolleyService` with the card's timing (see docs/REVISIONS.md). Aim-only use is unchanged and ignores timing.
 - **No crafting recipe yet:** the roadmap gives none, and recipes are not to be invented silently. The card is creative-menu only until you give one.
 - **Not built:** a screen for cards, the paper look, a Coordinator tab, volleys (M12).
 
