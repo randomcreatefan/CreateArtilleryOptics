@@ -16,7 +16,8 @@ public final class CoordinatorNetworking {
 
     /**
      * Client to server: the map's FIRE button. A byte mode ({@link #FIRE_NOW} or {@link #FIRE_AT_PICK}), the selected cannon as
-     * four ints (x, y, z) and a varint generation, and for {@link #FIRE_AT_PICK} the picked column as two ints (x, z). The server
+     * four ints (x, y, z) and a varint generation, for {@link #FIRE_AT_PICK} the picked column as two ints (x, z), and a boolean
+     * saying the operator has accepted an arc through light cover (only acted on for {@link #FIRE_AT_PICK}). The server
      * re-checks everything (held Coordinator, access, registration, identity, loaded) and answers with {@link #FIRE_RESULT}.
      */
     public static final Identifier FIRE_REQUEST = new Identifier(ArtilleryOptics.MOD_ID, "coordinator_fire_request");
@@ -49,6 +50,11 @@ public final class CoordinatorNetworking {
     public static final byte FIRE_NOW = 0;
     /** Plan the picked column for the selected cannon, turn to it and fire once in position. */
     public static final byte FIRE_AT_PICK = 1;
+    /**
+     * The {@link #FIRE_RESULT} prefix that refuses a first AIM + FIRE whose arc runs through light cover and asks the operator to
+     * press again; the screen keys the acceptance off this prefix.
+     */
+    public static final String COVER_PROMPT = "COVER ON ARC";
 
     private CoordinatorNetworking() {}
 }

@@ -4,7 +4,8 @@
 
 Milestone names follow the consolidated roadmap of 2026-11-10 (M1 capacity, M3 range bands, M3 observations, M4 HUD,
 M5 cannon discovery, M6 and later Coordinator onwards). Earlier notes and the 0.6.1-devR2 drop called this work "M3";
-that label is retired. The hook tag is now `M3-HOOK` and the strip script is `tools/disable-m3.sh`.
+that label is retired. The hook tag is `M3-HOOK`; the strip scripts (`tools/disable-m2.sh` / `tools/disable-m3.sh`)
+named by earlier revisions were not kept in the repository.
 
 Status: written, partly unit-tested, **not compiled through Loom and not run in game**.
 
@@ -17,8 +18,9 @@ When a probe lands, scan a **10-block-radius sphere** centred on the landing poi
 - the **deduplicated list of encountered block types**, no counts, sorted alphabetically (assumption: the spec gave no order);
 - how much of the sphere was **unknown** (unloaded chunk or outside the height limit), which is never treated as open or empty.
 
-Observations belong to their cannon (mount key) and probe. A cannon's new salvo deletes that cannon's observations
-only. Observations are separate from the probe simulation and are not persisted.
+Observations belong to their cannon (mount key) and probe. A new salvo no longer deletes a cannon's observations:
+they live until their 5 minute expiry (changed from the original rule in 0.7.0-devR13; see REVISIONS). Observations are separate
+from the probe simulation and are not persisted.
 
 ## Status by layer
 
@@ -38,14 +40,15 @@ landing tracker against a real `ProbeSalvoManager`; and the `M` prefix for negat
 
 ## Isolation
 
-- M3 is **off by default**: `config/artillery_optics/recon.json` is created with `"enabled": false`. With it off, M3 does no
-  work and a first build behaves like 0.6.1-dev. `/artilleryoptics recon on|off|status|reload` toggles it per session.
+- M3 is **off by default**: the `recon` section of `config/artillery_optics/artillery_optics.json` defaults to
+  `"enabled": false`. With it off, M3 does no work and a first build behaves like 0.6.1-dev.
+  `/artilleryoptics recon on|off|status|reload` toggles it per session.
 - All M3 code is in `recon/` (pure) and `recon/mc/`. M1 files contain exactly three tagged lines (plus their imports):
   `ArtilleryOptics.onInitialize`, `ArtilleryOpticsClient.onInitializeClient`, `ArtilleryOpticsHud.render`. The command is
   registered by M3 itself, so `ArtilleryOpticsCommand` is untouched.
 - Not touched: tiers, upgrades, magazine, recharge, salvo launch, results panel, networking of M1.
-- `tools/disable-m2.sh` deletes the recon packages and every `M3-HOOK` line, so M1 can be built and debugged alone.
-  It leaves only `ProbeSalvoManager.mountKeys()` (read-only, harmless).
+- The strip scripts (`tools/disable-m2.sh`) that deleted the recon packages and every `M3-HOOK` line were not kept in the
+  repository; isolation today is the `recon` config switch alone. `ProbeSalvoManager.mountKeys()` remains (read-only).
 - The preserved M1 snapshot is `artillery-optics-0.6.1-dev-source.zip` with `setup-artillery-optics-0.6.1-dev.sh`.
 
 ## Assumptions about M1 interfaces
@@ -64,10 +67,10 @@ M3 depends on these exact M1 members. If a first build or a later M1 change alte
 
 ## Open items
 
-- **Lifetime (decided).** LIVE for 30 s after landing, then STALE; removed after 5 minutes or at that cannon's next salvo.
-  Constants: `ReconStore.LIVE_TICKS` and `REMOVE_TICKS`.
-- **Old ray-fan terrain columns (decided: replace).** The sphere data replaces them in the results side view. That
-  replacement is not done yet; the fan is still drawn.
+- **Lifetime (decided, later revised).** LIVE for 30 s after landing, then STALE; removed after 5 minutes. A new salvo
+  no longer removes them (changed in 0.7.0-devR13; see REVISIONS). Constants: `ReconStore.LIVE_TICKS` and `REMOVE_TICKS`.
+- **Old ray-fan terrain columns (decided: replace; done).** The sphere data replaced the fan columns in the results side
+  view and the Y slice; only the `/artilleryoptics probe fan` debug command still fires the old fan.
 
 ## Likely to need changes after the first real build
 
@@ -80,7 +83,8 @@ M3 depends on these exact M1 members. If a first build or a later M1 change alte
 - Scan cost: about 4,200 positions plus neighbours per landing; capped at 2 scans per tick. Not measured.
 - `ReconService.tick` creates an (empty) probe manager for every world it visits.
 
-## Not done
+## Not done (updated 2026-12-12)
 
-Radar and Y-slice rendering, UNAVAILABLE DATA hatching, replacing the ray fan, per-band probes, persistence. Those depend
-on the open questions.
+Done since this document: radar and Y-slice rendering, hatching of unobserved terrain, replacing the ray fan in the
+results view, per-band probes. Still not done: persisting observations across restarts (deliberately short-term,
+`ReconStore`).

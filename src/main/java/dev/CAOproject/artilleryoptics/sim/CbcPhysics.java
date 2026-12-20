@@ -3,7 +3,7 @@
 package dev.CAOproject.artilleryoptics.sim;
 
 /**
- * Standalone reimplementation of CBC 5.11.3's ballistic force and movement equations.
+ * Standalone reimplementation of CBC 5.8.2's ballistic force and movement equations.
  * This deliberately does not call Entity.tick(), CBC collision/damage code, or RPL.
  */
 public final class CbcPhysics {

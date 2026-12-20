@@ -5,6 +5,7 @@ package dev.CAOproject.artilleryoptics.client;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import dev.CAOproject.artilleryoptics.coordinator.CannonState;
@@ -23,6 +24,7 @@ import dev.CAOproject.artilleryoptics.map.TerrainPalette;
 import dev.CAOproject.artilleryoptics.coordinator.mc.CoordinatorNetworking;
 import dev.CAOproject.artilleryoptics.recon.GridCodec;
 import dev.CAOproject.artilleryoptics.util.CoordFormat;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -30,12 +32,14 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 
 /**
- * The Coordinator's tactical map. North is up. Layers (terrain, cannons, bearings, ranges) toggle independently. Observed terrain
+ * The Coordinator's tactical map. North is up. The terrain is always drawn; every other layer (cannons, bearings, ranges, grid,
+ * rotation orders, Spotter deployments) has a toggle button, and the deployments start off. Observed terrain
  * is shaded by height relative to the selected (or first) cannon; observed-but-empty columns are dark; columns the map has no data
  * for are left blank and are never drawn as flat ground. Every cell says how certain it is in words (LIVE, CONFIRMED, STALE),
  * never by colour alone, and stale cannons show their last known state flagged as stale. Drag pans, scroll zooms around the cursor,
- * click selects a cannon. The data refreshes from the server every 5 seconds. Display only. NOT compiled or tested through Loom yet;
- * the view maths, tiling, grid references and certainty rules are unit-tested (map/MapSelfTest).
+ * click selects a cannon. An arc through light cover needs one extra AIM + FIRE click: the first is refused with a cover prompt.
+ * The data refreshes from the server every 5 seconds. Display only.
+ * The view maths, tiling, grid references and certainty rules are unit-tested (map/MapSelfTest).
  */
 public final class CoordinatorMapScreen extends Screen {
     private static final int GOLD = 0xFFFFD34F;
@@ -74,12 +78,14 @@ public final class CoordinatorMapScreen extends Screen {
     private boolean pendingClear;
     private boolean dragged;
     private ButtonWidget modeButton;
-    private ButtonWidget volleyButton;
-    private ButtonWidget stopButton;
-    private ButtonWidget fireButton;
-    private ButtonWidget aimFireButton;
+    private MapButton volleyButton;
+    private MapButton stopButton;
+    private MapButton fireButton;
+    private MapButton aimFireButton;
     private int armedMode = -1;
     private int armedUntil;
+    /** Set by the server's cover prompt: the next AIM + FIRE click may fire through the light cover it warned about. */
+    private boolean coverAccepted;
     private String status = "";
     private int statusUntil;
 
@@ -88,7 +94,7 @@ public final class CoordinatorMapScreen extends Screen {
     private int pickedZ;
 
     public CoordinatorMapScreen(MapData data) {
-        super(Text.literal("Coordinator map"));
+        super(Text.translatable("gui.artillery_optics.map.title"));
         this.data = data;
         index();
     }
@@ -137,39 +143,58 @@ public final class CoordinatorMapScreen extends Screen {
             fitted = true;
         }
         layerButtons.clear();
+        // The layer row must never overlap the FIT and X buttons or run off the screen: each button is packed to its own
+        // label's width (a fixed 74 px made "DEPLOYMENTS: OFF" spill into its neighbour), FIT and X keep their places at the
+        // right edge, and only when the packed row would still not fit are the buttons compressed equally (the labels of the
+        // widest buttons may clip at extreme narrowness, but nothing overlaps).
+        int fitX = width - 60;
+        int room = fitX - MARGIN - 2;
+        MapView.Layer[] layers = MapView.Layer.values();
+        int[] widths = new int[layers.length];
+        int total = 0;
+        for (int i = 0; i < layers.length; i++) {
+            widths[i] = Math.min(74, MinecraftClient.getInstance().textRenderer.getWidth(label(layers[i])) + 8);
+            total += widths[i];
+        }
+        total += 2 * (layers.length - 1);
+        if (total > room) {
+            for (int i = 0; i < widths.length; i++) widths[i] = Math.max(30, (int) ((long) widths[i] * room / total));
+        }
         int x = MARGIN;
-        for (MapView.Layer layer : MapView.Layer.values()) {
+        for (int i = 0; i < layers.length; i++) {
+            MapView.Layer layer = layers[i];
             ButtonWidget button = ButtonWidget.builder(label(layer), b -> {
                 view.toggle(layer);
                 b.setMessage(label(layer));
-            }).dimensions(x, 3, 74, 18).build();
+            }).dimensions(x, 3, widths[i], 18).build();
             layerButtons.add(button);
             addDrawableChild(button);
-            x += 76;
+            x += widths[i] + 2;
         }
-        addDrawableChild(ButtonWidget.builder(Text.literal("FIT"), b -> fitToData()).dimensions(x, 3, 34, 18).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("X"), b -> close()).dimensions(width - 24, 3, 18, 18).build());
+        addDrawableChild(ButtonWidget.builder(Text.translatable("gui.artillery_optics.map.fit"), b -> fitToData()).dimensions(fitX, 3, 34, 18).build());
+        addDrawableChild(ButtonWidget.builder(Text.translatable("gui.artillery_optics.map.close"), b -> close()).dimensions(width - 24, 3, 18, 18).build());
         int panelX = mapX() + mapW() + 6;
         int half = (SIDE_PANEL - 2) / 2;
-        fireButton = ButtonWidget.builder(Text.literal("FIRE"), b -> pressFire(CoordinatorNetworking.FIRE_NOW))
-            .dimensions(panelX, height - 20, half, 18).build();
-        aimFireButton = ButtonWidget.builder(Text.literal("AIM + FIRE"), b -> pressFire(CoordinatorNetworking.FIRE_AT_PICK))
-            .dimensions(panelX + half + 2, height - 20, half, 18).build();
+        fireButton = new MapButton(panelX, height - 20, half, 18,
+            Text.translatable("gui.artillery_optics.map.fire"), b -> pressFire(CoordinatorNetworking.FIRE_NOW), MapButton.RED, MapButton.BORDER_RED);
+        aimFireButton = new MapButton(panelX + half + 2, height - 20, half, 18,
+            Text.translatable("gui.artillery_optics.map.aim_fire"), b -> pressFire(CoordinatorNetworking.FIRE_AT_PICK), MapButton.RED, MapButton.BORDER_RED);
         addDrawableChild(fireButton);
         addDrawableChild(aimFireButton);
         int third = (SIDE_PANEL - 4) / 3;
-        modeButton = ButtonWidget.builder(Text.literal("SIMUL"), b -> {
+        modeButton = ButtonWidget.builder(Text.translatable("gui.artillery_optics.map.mode_simul"), b -> {
             impactMode = !impactMode;
             armedMode = -1;
             refreshFireButtons();
         }).dimensions(panelX, height - 42, third, 18).build();
-        volleyButton = ButtonWidget.builder(Text.literal("VOLLEY"), b -> pressVolley())
-            .dimensions(panelX + third + 2, height - 42, third, 18).build();
-        stopButton = ButtonWidget.builder(Text.literal("STOP"), b -> {
-            CoordinatorClient.requestVolley(CoordinatorNetworking.VOLLEY_STOP, List.of(), 0, 0);
-            armedMode = -1;
-            refreshFireButtons();
-        }).dimensions(panelX + 2 * (third + 2), height - 42, third, 18).build();
+        volleyButton = new MapButton(panelX + third + 2, height - 42, third, 18,
+            Text.translatable("gui.artillery_optics.map.volley"), b -> pressVolley(), MapButton.RED, MapButton.BORDER_RED);
+        stopButton = new MapButton(panelX + 2 * (third + 2), height - 42, third, 18,
+            Text.translatable("gui.artillery_optics.map.stop"), b -> {
+                CoordinatorClient.requestVolley(CoordinatorNetworking.VOLLEY_STOP, List.of(), 0, 0);
+                armedMode = -1;
+                refreshFireButtons();
+            }, MapButton.GREEN, MapButton.BORDER_GREEN);
         addDrawableChild(modeButton);
         addDrawableChild(volleyButton);
         addDrawableChild(stopButton);
@@ -177,6 +202,38 @@ public final class CoordinatorMapScreen extends Screen {
     }
 
     // ------------------------------------------------------------- fire button
+
+    /**
+     * A coloured push button for the map's fire controls. Red is the bang cluster (FIRE, AIM + FIRE, VOLLEY): dark red idle,
+     * brighter under the cursor, brightest while armed for its confirmation click, and dimmed when the cannon cannot fire.
+     * STOP is green — the colour that makes things safe — so red only ever means bangs.
+     */
+    private static final class MapButton extends ButtonWidget {
+        private static final int[] RED = {0xFF8C1A1A, 0xFFB22222, 0xFFE03030, 0xFF431212};
+        private static final int[] GREEN = {0xFF20713F, 0xFF2C9A55, 0xFF2C9A55, 0xFF163A24};
+        private static final int BORDER_RED = 0xFF3A0808;
+        private static final int BORDER_GREEN = 0xFF0B2E19;
+        private final int[] palette;
+        private final int border;
+        private boolean armed;
+
+        private MapButton(int x, int y, int width, int height, Text message, PressAction onPress, int[] palette, int border) {
+            super(x, y, width, height, message, onPress, DEFAULT_NARRATION_SUPPLIER);
+            this.palette = palette;
+            this.border = border;
+        }
+
+        private void setArmed(boolean armed) { this.armed = armed; }
+
+        @Override
+        public void renderButton(DrawContext ctx, int mouseX, int mouseY, float delta) {
+            int fill = !active ? palette[3] : armed ? palette[2] : isHovered() ? palette[1] : palette[0];
+            ctx.fill(getX(), getY(), getX() + this.width, getY() + this.height, border);
+            ctx.fill(getX() + 1, getY() + 1, getX() + this.width - 1, getY() + this.height - 1, fill);
+            ctx.drawCenteredTextWithShadow(MinecraftClient.getInstance().textRenderer, getMessage(),
+                getX() + this.width / 2, getY() + (this.height - 8) / 2, active ? 0xFFFFFFFF : 0xFF9A9A9A);
+        }
+    }
 
     private MapData.Cannon selectedCannon() {
         int i = view.selected();
@@ -187,18 +244,24 @@ public final class CoordinatorMapScreen extends Screen {
         return c != null && !c.stale() && c.state() != CannonState.INVALID.ordinal() && c.state() != CannonState.UNAVAILABLE.ordinal();
     }
 
-    /** Two clicks: the first arms the button, the second (within 3 seconds, same button) sends the request. */
+    /**
+     * Two clicks: the first arms the button, the second (within 3 seconds, same button) sends the request. An arc through light
+     * cover costs one more click: the server refuses the first send with its cover prompt, which re-arms the button, and the next
+     * click carries the acceptance (until a different column is picked).
+     */
     private void pressFire(byte mode) {
         MapData.Cannon c = selectedCannon();
         if (!canFire(c)) return;
         if (mode == CoordinatorNetworking.FIRE_AT_PICK && !picked) {
-            showStatus("Right-click the map to pick a target first.");
+            showStatus(Text.translatable("gui.artillery_optics.map.pick_first").getString());
             return;
         }
         if (armedMode == mode && ticks < armedUntil) {
             armedMode = -1;
-            CoordinatorClient.requestFire(mode, c, pickedX, pickedZ);
-            showStatus("Sent...");
+            boolean coverAccepted = mode == CoordinatorNetworking.FIRE_AT_PICK && this.coverAccepted;
+            this.coverAccepted = false;
+            CoordinatorClient.requestFire(mode, c, pickedX, pickedZ, coverAccepted);
+            showStatus(Text.translatable("gui.artillery_optics.map.sent").getString());
         } else {
             armedMode = mode;
             armedUntil = ticks + ARM_TICKS;
@@ -236,11 +299,11 @@ public final class CoordinatorMapScreen extends Screen {
     /** Two clicks, like the FIRE buttons: arm, then send within 3 seconds. */
     private void pressVolley() {
         if (!picked) {
-            showStatus("Right-click the map to pick a target first.");
+            showStatus(Text.translatable("gui.artillery_optics.map.pick_first").getString());
             return;
         }
         if (!canVolley()) {
-            showStatus("Every selected cannon must be loaded and usable.");
+            showStatus(Text.translatable("gui.artillery_optics.map.volley_unusable").getString());
             return;
         }
         if (armedMode == ARM_VOLLEY && ticks < armedUntil) {
@@ -248,7 +311,7 @@ public final class CoordinatorMapScreen extends Screen {
             List<int[]> list = new ArrayList<>();
             for (MapData.Cannon c : chosenCannons()) list.add(new int[] {c.x(), c.y(), c.z(), c.generation()});
             CoordinatorClient.requestVolley(impactMode ? CoordinatorNetworking.VOLLEY_IMPACT : CoordinatorNetworking.VOLLEY_SIMULTANEOUS, list, pickedX, pickedZ);
-            showStatus("Sent...");
+            showStatus(Text.translatable("gui.artillery_optics.map.sent").getString());
         } else {
             armedMode = ARM_VOLLEY;
             armedUntil = ticks + ARM_TICKS;
@@ -264,13 +327,16 @@ public final class CoordinatorMapScreen extends Screen {
         fireButton.active = ok;
         aimFireButton.active = ok && picked;
         if (modeButton != null) {
-            modeButton.setMessage(Text.literal(impactMode ? "IMPACT" : "SIMUL"));
+            modeButton.setMessage(Text.translatable(impactMode ? "gui.artillery_optics.map.mode_impact" : "gui.artillery_optics.map.mode_simul"));
             volleyButton.active = canVolley();
-            volleyButton.setMessage(Text.literal(armedMode == ARM_VOLLEY ? "CONFIRM" : "VOLLEY"));
+            volleyButton.setMessage(Text.translatable(armedMode == ARM_VOLLEY ? "gui.artillery_optics.map.confirm" : "gui.artillery_optics.map.volley"));
             stopButton.active = true;
         }
-        fireButton.setMessage(Text.literal(armedMode == CoordinatorNetworking.FIRE_NOW ? "CONFIRM FIRE" : "FIRE"));
-        aimFireButton.setMessage(Text.literal(armedMode == CoordinatorNetworking.FIRE_AT_PICK ? "CONFIRM" : "AIM + FIRE"));
+        fireButton.setMessage(Text.translatable(armedMode == CoordinatorNetworking.FIRE_NOW ? "gui.artillery_optics.map.fire_confirm" : "gui.artillery_optics.map.fire"));
+        aimFireButton.setMessage(Text.translatable(armedMode == CoordinatorNetworking.FIRE_AT_PICK ? "gui.artillery_optics.map.confirm" : "gui.artillery_optics.map.aim_fire"));
+        fireButton.setArmed(armedMode == CoordinatorNetworking.FIRE_NOW);
+        aimFireButton.setArmed(armedMode == CoordinatorNetworking.FIRE_AT_PICK);
+        volleyButton.setArmed(armedMode == ARM_VOLLEY);
     }
 
     /** The rotation orders from the server's latest answer; replaces the previous ones (a cannon that is missing has no order any more). */
@@ -284,12 +350,21 @@ public final class CoordinatorMapScreen extends Screen {
     }
 
     public void showStatus(String text) {
+        if (text.startsWith(CoordinatorNetworking.COVER_PROMPT)) {
+            // The server refused the first send: re-arm so the next AIM + FIRE click goes out as the accepted repeat.
+            coverAccepted = true;
+            armedMode = CoordinatorNetworking.FIRE_AT_PICK;
+            armedUntil = ticks + ARM_TICKS;
+            refreshFireButtons();
+        }
         status = text;
         statusUntil = ticks + STATUS_TICKS;
     }
 
     private Text label(MapView.Layer layer) {
-        return Text.literal(layer.name() + (view.layerOn(layer) ? ": ON" : ": OFF"));
+        String key = "gui.artillery_optics.map.layer." + layer.name().toLowerCase(Locale.ROOT);
+        return Text.translatable(key).append(
+            Text.translatable(view.layerOn(layer) ? "gui.artillery_optics.map.layer.on" : "gui.artillery_optics.map.layer.off"));
     }
 
     private void fitToData() {
@@ -328,6 +403,7 @@ public final class CoordinatorMapScreen extends Screen {
             pickedZ = (int) Math.floor(view.toWorldZ(mouseY - mapY()));
             picked = true;
             armedMode = -1;
+            coverAccepted = false; // a new column is a new arc: the old acceptance says nothing about it
             refreshFireButtons();
             CoordinatorClient.pickTarget(pickedX, pickedZ);
             return true;
@@ -415,8 +491,8 @@ public final class CoordinatorMapScreen extends Screen {
         ctx.fill(mx, my, mx + mw, my + mh, 0xFF080B10);
         ctx.enableScissor(mx, my, mx + mw, my + mh);
         int refY = referenceY();
-        if (view.layerOn(MapView.Layer.TERRAIN)) drawTerrain(ctx, font, mx, my, mw, mh, refY);
-        drawGrid(ctx, font, mx, my, mw, mh);
+        drawTerrain(ctx, font, mx, my, mw, mh, refY);
+        if (view.layerOn(MapView.Layer.GRID)) drawGrid(ctx, font, mx, my, mw, mh);
         drawCannons(ctx, font, mx, my);
         if (view.layerOn(MapView.Layer.DEPLOYMENTS)) drawMarkers(ctx, font, mx, my);
         ctx.disableScissor();
@@ -445,7 +521,6 @@ public final class CoordinatorMapScreen extends Screen {
 
     /** Bottom-left of the map: the terrain colour ramp, low to high, relative to the reference cannon. */
     private void drawHeightLegend(DrawContext ctx, TextRenderer font, int x, int y) {
-        if (!view.layerOn(MapView.Layer.TERRAIN)) return;
         int n = TerrainPalette.steps();
         int cell = 7;
         int w = n * cell;
@@ -564,7 +639,7 @@ public final class CoordinatorMapScreen extends Screen {
             int x = mx + (int) Math.round(sx);
             int y = my + (int) Math.round(sy);
             OrderStatus order = orderOf(c);
-            if (order != null) drawOrder(ctx, font, sx, sy, order, mx, my);
+            if (order != null && view.layerOn(MapView.Layer.ORDERS)) drawOrder(ctx, font, sx, sy, order, mx, my);
             // Shape carries the state as well as colour: filled square operational, hollow square registered, X invalid, dot unavailable.
             switch (state) {
                 case OPERATIONAL -> ctx.fill(x - 3, y - 3, x + 4, y + 4, color);

@@ -12,8 +12,11 @@ import java.util.Set;
  * cursor where it is.
  */
 public final class MapView {
-    /** Independently toggleable layers that have data today (the roadmap lists more: targets and trajectories). */
-    public enum Layer { TERRAIN, CANNONS, BEARINGS, RANGES, DEPLOYMENTS }
+    /**
+     * Independently toggleable map layers. The terrain itself is deliberately absent: it is the map's background and is always
+     * drawn (a map with no information on it is not a useful thing to build towards). Each layer here gets a toggle button.
+     */
+    public enum Layer { CANNONS, BEARINGS, RANGES, GRID, ORDERS, DEPLOYMENTS }
 
     public static final double[] BLOCKS_PER_PIXEL = {0.25, 0.5, 1, 2, 4, 8, 16, 32};
 
@@ -22,7 +25,14 @@ public final class MapView {
     private int zoom = 4;
     private int width = 1;
     private int height = 1;
-    private final Set<Layer> layers = EnumSet.allOf(Layer.class);
+    /** Layers that are on when the map opens: every drawable layer except the Spotter deployment markers. */
+    private static Set<Layer> defaultLayers() {
+        Set<Layer> on = EnumSet.allOf(Layer.class);
+        on.remove(Layer.DEPLOYMENTS);
+        return on;
+    }
+
+    private final Set<Layer> layers = defaultLayers();
     private int selected = -1;
 
     public void setViewport(int width, int height) {

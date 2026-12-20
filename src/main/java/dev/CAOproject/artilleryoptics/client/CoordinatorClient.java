@@ -23,8 +23,12 @@ public final class CoordinatorClient {
         ClientPlayNetworking.send(CoordinatorNetworking.TARGET_PICK, buf);
     }
 
-    /** The map's FIRE button: mode is {@link CoordinatorNetworking#FIRE_NOW} or {@link CoordinatorNetworking#FIRE_AT_PICK} (which also sends the picked column). */
-    public static void requestFire(byte mode, MapData.Cannon cannon, int targetX, int targetZ) {
+    /**
+     * The map's FIRE button: mode is {@link CoordinatorNetworking#FIRE_NOW} or {@link CoordinatorNetworking#FIRE_AT_PICK} (which
+     * also sends the picked column). {@code coverAccepted} says the operator pressed AIM + FIRE again after the server's cover
+     * prompt; the server only honours it for FIRE_AT_PICK.
+     */
+    public static void requestFire(byte mode, MapData.Cannon cannon, int targetX, int targetZ, boolean coverAccepted) {
         var buf = PacketByteBufs.create();
         buf.writeByte(mode);
         buf.writeInt(cannon.x());
@@ -35,6 +39,7 @@ public final class CoordinatorClient {
             buf.writeInt(targetX);
             buf.writeInt(targetZ);
         }
+        buf.writeBoolean(coverAccepted);
         ClientPlayNetworking.send(CoordinatorNetworking.FIRE_REQUEST, buf);
     }
 

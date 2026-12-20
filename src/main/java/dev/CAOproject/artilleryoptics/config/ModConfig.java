@@ -12,12 +12,18 @@ public final class ModConfig {
     private static final String DEFAULTS = """
         {
           "ranges": {"link_range": 256.0, "artillery_link_range": 256.0},
-          "recon": {"enabled": false},
+          "recon": {"enabled": true},
           "reference": {"shell": "createbigcannons:he_shell", "charges": 4, "power_per_charge": 2.0, "speed_override": 0.0},
           "rotation": {"mode": "RATE_LIMITED", "yaw_degrees_per_second": 10.0, "pitch_degrees_per_second": 10.0, "require_kinetic_power": false},
           "volley": {"abort_policy": "SKIP_FAILED"}
         }
         """;
+
+/* note from gabe (12/12/2026):
+ * recon is never meant to be off UNLESS some poor disgraced is trying to study the mod history
+ * and even then it's probs not worth to disable a crucial part of infra...
+ * just sayin (idk, feats rely on M3 so i think it should be on)
+ */
 
     private ModConfig() {}
 

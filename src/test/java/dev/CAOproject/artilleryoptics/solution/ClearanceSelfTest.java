@@ -52,6 +52,33 @@ public final class ClearanceSelfTest {
         SolveResult n = FiringSolver.solve(HE, 8.0, -30, 60, 0, MUZZLE, new Vec3d(0.5, 100, -399.5));
         TerrainHeights northRidge = (x, z) -> (z <= -148 && z >= -152 && x == 0) ? 140.0 : Double.NaN;
         check(Clearance.checkAll(HE, 8.0, MUZZLE, n, northRidge).get(0).clearance().status() == Clearance.Status.BLOCKED, "north shot blocked by a north ridge");
+
+        // The panel verdict line: nothing to say when no probed column lies on the path or there are no solutions.
+        check(Clearance.summary(open) == null, "no probed terrain: no summary line, the reply stays as before");
+        check(Clearance.summary(List.of()) == null, "no solutions: no summary line");
+        // With probed ground every arc gets a verdict, in the solver's order.
+        String verdict = Clearance.summary(blocked);
+        check(verdict != null && verdict.startsWith("PROBED:"), "summary names its source: probed ground only");
+        check(verdict.contains("LOW BLOCKED@" + String.format(java.util.Locale.ROOT, "%.0f", low.blockedAtDistance()))
+            && verdict.contains("HIGH CLEAR"), "blocked distance and the clear high arc are both reported");
+        check(verdict.indexOf("LOW") < verdict.indexOf("HIGH"), "arcs stay in the solver's order (LOW then HIGH)");
+        check(Clearance.summary(List.of(blocked.get(0))).contains("LOW BLOCKED@"), "a single blocked arc is still reported");
+        String walled = Clearance.summary(Clearance.checkAll(HE, 8.0, MUZZLE, r, wall));
+        check(walled.contains("LOW BLOCKED@") && walled.contains("HIGH BLOCKED@"), "every arc blocked: both verdicts shown");
+
+        // Light cover near the target does not block (the shell detonates on it at the target), but mid-path cover does.
+        TerrainHeights treed = (x, z) -> (x == 396 && z == 0) ? 107.0 : (x >= 393 && x <= 399 && z >= -2 && z <= 2) ? 100.0 : Double.NaN;
+        List<Clearance.Checked> through = Clearance.checkAll(HE, 8.0, MUZZLE, r, treed);
+        check(through.get(0).clearance().status() == Clearance.Status.CLEAR, "a tree 4 blocks short of the target is light cover, not a blocker");
+        check(through.get(0).clearance().minorObstructions() == 1, "the light cover is counted");
+        check(Clearance.choose(through) != null && Clearance.choose(through).solution().branch() == FiringSolution.Branch.LOW, "aims through near-target light cover with the low arc");
+        TerrainHeights midTree = (x, z) -> (x == 200 && z == 0) ? 107.0 : (x >= 197 && x <= 203 && z >= -2 && z <= 2) ? 100.0 : Double.NaN;
+        Clearance.Result over = Clearance.checkAll(HE, 8.0, MUZZLE, r, midTree).get(0).clearance();
+        check(over.status() == Clearance.Status.CLEAR && over.minorObstructions() == 0, "a light rise far out is flown over by the arc, not excused as cover");
+        TerrainHeights towerNear = (x, z) -> (x == 396 && z == 0) ? 140.0 : (x >= 393 && x <= 399 && z >= -2 && z <= 2) ? 100.0 : Double.NaN;
+        check(Clearance.checkAll(HE, 8.0, MUZZLE, r, towerNear).get(0).clearance().status() == Clearance.Status.BLOCKED, "40 blocks of rise near the target is real terrain, not cover");
+        TerrainHeights loneTree = (x, z) -> (x == 396 && z == 0) ? 107.0 : Double.NaN;
+        check(Clearance.checkAll(HE, 8.0, MUZZLE, r, loneTree).get(0).clearance().status() == Clearance.Status.BLOCKED, "a tree with no known neighbours stays blocking: sparse data is conservative");
         System.out.println("Clearance: all self-tests passed.");
     }
 

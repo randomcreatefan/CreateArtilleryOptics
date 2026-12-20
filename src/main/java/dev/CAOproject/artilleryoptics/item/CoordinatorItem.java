@@ -20,7 +20,7 @@ import net.minecraft.util.TypedActionResult;
 import net.minecraft.world.World;
 
 /**
- * The Artillery Coordinator. Use it to open its map; sneak + use with a linked Designator in the
+ * The Coordinator. Use it to open its map; sneak + use with a linked Designator in the
  * other hand registers that Designator's cannon (interim, until the registration screen exists). Everything is decided on the
  * server. NOT compiled or tested through Loom yet.
  */

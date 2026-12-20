@@ -15,8 +15,8 @@ Written, partly unit-tested, **not compiled through Loom and not run in game**.
 | Mk V | 25 | 5 | 1.2 s |
 | Heaven's Fury (Mk VI) | 30 | 6 | 1.0 s |
 
-Each tier adds one probe per band (+5 per tier with five bands). Heaven's Fury is a Mk V plus a nether star, crafted
-(provisional recipe), not bought. The in-flight probe limit per cannon is 30.
+Each tier adds one probe per band (+5 per tier with five bands). Heaven's Fury is a fully upgraded Mk V plus an
+Ascension Core, crafted shapeless (R17), not bought. The in-flight probe limit per cannon is 30.
 
 ## Bands
 
@@ -26,7 +26,8 @@ validated CBC model, nothing is boosted or removed.
 1. Usable elevations are the cannon's own limits (`maximumElevation()` from the assembled cannon, capped at 60 degrees;
    only elevations of at least 1 degree are used, so depression is never planned).
 2. The **envelope** runs from the level-ground range at the lowest usable elevation to the smaller of the cannon's greatest
-   reachable range and 600 blocks. It is recomputed for the actual cannon and charge each salvo.
+   reachable range and 600 blocks. It is recomputed for the actual cannon and charge each salvo. (The 100 block minimum
+   added on 2026-11-22 was removed again by patch 0021: the envelope starts where the 1 degree floor lets a shell land.)
 3. The envelope is cut into **five equal bands**: Near, Short, Medium, Long, Extended. Because it is built from reachable
    angles, no band is unreachable (the illustrative 0 to 600 split would not be: a charge reaching 461 blocks cannot fill
    Extended). A stronger charge widens every band up to the 600 cap.

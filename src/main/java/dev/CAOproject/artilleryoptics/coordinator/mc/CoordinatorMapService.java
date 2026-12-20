@@ -80,7 +80,8 @@ public final class CoordinatorMapService {
             int generation = buf.readVarInt();
             int tx = mode == CoordinatorNetworking.FIRE_AT_PICK ? buf.readInt() : 0;
             int tz = mode == CoordinatorNetworking.FIRE_AT_PICK ? buf.readInt() : 0;
-            server.execute(() -> reply(player, fire(player, mode, cx, cy, cz, generation, tx, tz)));
+            boolean coverAccepted = buf.readBoolean();
+            server.execute(() -> reply(player, fire(player, mode, cx, cy, cz, generation, tx, tz, coverAccepted)));
         });
     }
 
@@ -150,9 +151,11 @@ public final class CoordinatorMapService {
     /**
      * The map's FIRE button. Same rules as the commands: held Coordinator, authorized, the cannon registered on it and valid and
      * loaded, and CBC's own checks decide whether the shot happens. FIRE_AT_PICK plans the picked column the way the target command
-     * does (ground height, clearance, arc choice), turns the cannon and fires once it is in position. Returns the line to show.
+     * does (ground height, clearance, arc choice), turns the cannon and fires once it is in position — but the first request whose
+     * arc runs through light cover is refused with {@link CoordinatorNetworking#COVER_PROMPT} and only the repeated click (with
+     * {@code coverAccepted}) orders it. Returns the line to show.
      */
-    private static String fire(ServerPlayerEntity player, byte mode, int cx, int cy, int cz, int generation, int tx, int tz) {
+    private static String fire(ServerPlayerEntity player, byte mode, int cx, int cy, int cz, int generation, int tx, int tz, boolean coverAccepted) {
         ItemStack stack = heldCoordinator(player);
         if (stack == null) return "Hold the Coordinator to fire.";
         Coordinator coordinator = CoordinatorService.resolve(player, stack).coordinator();
@@ -174,6 +177,10 @@ public final class CoordinatorMapService {
         if (mode != CoordinatorNetworking.FIRE_AT_PICK) return "Unknown fire request.";
         TargetService.Plan plan = TargetService.plan(player.getServer(), coordinator, cannon, tx + " " + tz);
         if (!plan.ok()) return "Not fired: " + plan.message();
+        if (plan.minorObstructions() > 0 && !coverAccepted) {
+            return CoordinatorNetworking.COVER_PROMPT + " (" + plan.minorObstructions() + " light obstruction(s) on the "
+                + (plan.high() ? "HIGH" : "LOW") + " arc): press AIM + FIRE again to fire anyway.";
+        }
         return RotationService.order(player, coordinator, cannon, plan.x(), plan.y(), plan.z(), plan.high(), true);
     }
 

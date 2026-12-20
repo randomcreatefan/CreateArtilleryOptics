@@ -25,6 +25,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 
 import dev.CAOproject.artilleryoptics.coordinator.CannonState;
 import dev.CAOproject.artilleryoptics.coordinator.Coordinator;
+import dev.CAOproject.artilleryoptics.coordinator.PendingAccepts;
 import dev.CAOproject.artilleryoptics.identity.CannonIdentity;
 import dev.CAOproject.artilleryoptics.coordinator.CoordinatorRegistry;
 import dev.CAOproject.artilleryoptics.history.Comparison;
@@ -407,7 +408,10 @@ public final class CoordinatorCommand {
             DoubleArgumentType.getDouble(ctx, "y"), DoubleArgumentType.getDouble(ctx, "z"), false, true));
     }
 
-    /** {@code coordinator target <number> <x z | x y z>}: surface height from recorded terrain, arc chosen by clearance, then turn. Never fires. */
+    /**
+     * {@code coordinator target <number> <x z | x y z>}: surface height from recorded terrain, arc chosen by clearance, then turn.
+     * Never fires. An arc through light cover turns nothing on the first send: the same command again (within 30 seconds) accepts it.
+     */
     private static int designate(CommandContext<ServerCommandSource> ctx) {
         ServerPlayerEntity player = ctx.getSource().getPlayer();
         if (player == null) return 0;
@@ -418,7 +422,15 @@ public final class CoordinatorCommand {
         TargetService.Plan plan = TargetService.plan(player.getServer(), coordinator, cannon, StringArgumentType.getString(ctx, "coords"));
         say(ctx, plan.message());
         if (!plan.ok()) return 0;
+        if (plan.minorObstructions() > 0 && !PendingAccepts.accept(coverKey(cannon, plan), player.getServer().getTicks())) {
+            return say(ctx, "Light cover on the arc: send the same target command again to accept it.");
+        }
         return say(ctx, RotationService.order(player, coordinator, cannon, plan.x(), plan.y(), plan.z(), plan.high()));
+    }
+
+    /** What one accepted cover designation is: this cannon, this point, this arc. */
+    private static String coverKey(CannonIdentity cannon, TargetService.Plan plan) {
+        return cannon.format() + " -> " + plan.x() + " " + plan.y() + " " + plan.z() + " " + plan.high();
     }
 
     /** {@code coordinator fire <number> confirm}: fire that registered cannon now, where it points. */

@@ -27,7 +27,7 @@ It is designed around the mechanics of Minecraft: blocks, items, block coordinat
 | Minecraft | 1.20.1 |
 | Mod loader | Fabric |
 | Project version | 0.7.1 |
-| Current revision status | Written, not compiled (R28 and later; R22 and earlier compiled) |
+| Current revision status | Compiled and runtime-tested in game by the maintainer for each real version; per-patch notes may lag (see [`docs/REVISIONS.md`](docs/REVISIONS.md)) |
 
 Artillery Optics is actively developed. Features and implementation details may change between revisions.
 
@@ -94,7 +94,7 @@ The simulation is not intended to reproduce every aspect of CBC projectile behav
 
 Probe salvos provide a way to observe predicted projectile trajectories and gather information about the terrain around a cannon.
 
-The observation-scanning system is under development and disabled by default. Its implementation and configuration are documented in [`docs/M3-RECON.md`](docs/M3-RECON.md).
+The observation-scanning system is under development and disabled by default. Its implementation and configuration are documented in [`docs/M3-OBSERVATION.md`](docs/M3-OBSERVATION.md).
 
 ### Developer and debugging tools
 
@@ -177,7 +177,7 @@ See [`docs/M2-BANDS.md`](docs/M2-BANDS.md) for the banding system.
 
 Sneak and use the Designator while in the air to open the upgrade interface.
 
-The standard upgrade progression runs from Mk I through Mk V. Upgrade costs are currently configured through `tier_costs.json` and remain provisional.
+The standard upgrade progression runs from Mk I through Mk V. Upgrade costs are currently configured through the `tier_costs` section of `artillery_optics.json` and remain provisional.
 
 ### Probe capacity
 
@@ -205,13 +205,11 @@ config/artillery_optics/
 
 | File | Purpose |
 |---|---|
-| `tier_costs.json` | Designator upgrade costs |
-| `ranges.json` | Cannon linking distances |
-| `recon.json` | Observation-scanning configuration |
+| `artillery_optics.json` | All mod settings in one file, with sections `ranges`, `recon`, `reference`, `rotation`, `tier_costs` and `volley` (unified since 0.7.2; old per-feature files are renamed `.old` once). Punch cards are data and stay in `punch_cards/`. |
 
 ### Ranges
 
-`ranges.json` controls:
+The `ranges` section of `artillery_optics.json` controls:
 
 - `link_range`
 - `artillery_link_range`
@@ -222,11 +220,13 @@ Both default to 256 blocks, matching the default range of Create's Redstone Link
 
 Observation scanning is disabled by default.
 
-To enable it, set the following in `recon.json`:
+To enable it, set the following in the `recon` section of `artillery_optics.json`:
 
 ```json
 {
-  "enabled": true
+  "recon": {
+    "enabled": true
+  }
 }
 ```
 
@@ -236,7 +236,7 @@ Alternatively, use:
 /artilleryoptics recon on
 ```
 
-See [`docs/M3-RECON.md`](docs/M3-RECON.md) for further details.
+See [`docs/M3-OBSERVATION.md`](docs/M3-OBSERVATION.md) for further details.
 
 ---
 
@@ -247,6 +247,7 @@ Commands require permission level 2 unless otherwise specified. For cannon-depen
 | Command | Description |
 |---|---|
 | `/artilleryoptics snapshot` | Reads muzzle position, bore, launch speed, spread, and ballistic parameters from the loaded cannon. |
+| `/artilleryoptics reference` | Prints the reference load's launch speed at the cannon and, if a shot is loaded, the real loaded speed. |
 | `/artilleryoptics oracle` | Compares AO's force model against CBC's `getForces()`. |
 | `/artilleryoptics validate` | Prepares a simulation replay. Fire a real shell to compare its trajectory against the simulation. |
 | `/artilleryoptics probe [1-30]` | Launches a banded probe salvo planned around the ground height near the cannon. |
@@ -302,7 +303,7 @@ Known limitations include:
 - Probes represent mean trajectories; actual shells scatter according to their spread.
 - Supported cannons are limited to standard cannon mounts. Fixed mounts, drop mortars, and autocannons are not supported.
 - Random failures and muzzle-obstruction checks are not simulated. The cannon snapshot only flags overload.
-- Elevation offsets are currently fixed at ±6 degrees around the bore.
+- Banded salvos plan absolute elevations across the cannon's reachable envelope; only the legacy `/artilleryoptics probe fan` debug command still fires the fixed ±6 degree fan around the bore.
 - The legacy probe fan and side-view terrain columns are interim systems. Landing-sphere observations are the intended replacement.
 - Range scale represents level-ground range at launch altitude, in air, ignoring terrain.
 
@@ -318,7 +319,7 @@ Additional technical documentation is maintained in `docs/`.
 |---|---|
 | [`docs/REVISIONS.md`](docs/REVISIONS.md) | Development revision history and implementation status |
 | [`docs/M2-BANDS.md`](docs/M2-BANDS.md) | Probe range-band calculations |
-| [`docs/M3-RECON.md`](docs/M3-RECON.md) | Observation-scanning system |
+| [`docs/M3-OBSERVATION.md`](docs/M3-OBSERVATION.md) | Observation-scanning system |
 | [`docs/CBC-5.8.2-physics-notes.md`](docs/CBC-5.8.2-physics-notes.md) | CBC physics research and simulation notes |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Planned development |
 

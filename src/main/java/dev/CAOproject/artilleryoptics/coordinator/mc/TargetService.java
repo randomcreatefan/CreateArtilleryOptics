@@ -33,9 +33,13 @@ import rbasamoyai.createbigcannons.cannon_control.cannon_mount.CannonMountBlockE
  * Loads only the target's chunk. The check runs once, when the target is designated. NOT compiled or tested through Loom yet.
  */
 public final class TargetService {
-    /** {@code ok} means there is an arc not blocked by known terrain; x, y, z and high are then the order to give. */
+    /**
+     * {@code ok} means there is an arc not blocked by known terrain; x, y, z and high are then the order to give.
+     * {@code minorObstructions} is how many light obstructions the chosen arc passes through (0 when the plan failed): a bang
+     * order on such an arc is the operator's explicit choice, so the callers offer an extra confirmation.
+     */
     public record Plan(boolean ok, String message, double x, double y, double z, boolean high,
-                       double bearing, double elevation, double flightTicks) {}
+                       double bearing, double elevation, double flightTicks, int minorObstructions) {}
 
     /**
      * {@link #planFor}: {@code plan} is the order to give (ok false and a message when the cannon or the solution is missing); {@code clearance} is
@@ -86,7 +90,7 @@ public final class TargetService {
         String clear = c.status() == Clearance.Status.CLEAR ? "clear of known ground"
             : c.status() == Clearance.Status.BLOCKED ? "blocked by known ground" : "no terrain data on the path";
         Plan plan = new Plan(true, String.format(Locale.ROOT, "%s arc, elevation %.2f, %s", chosen.branch(), chosen.elevationDegrees(), clear),
-            x, y, z, high, r.bearingDegrees(), chosen.elevationDegrees(), chosen.flightTicks());
+            x, y, z, high, r.bearingDegrees(), chosen.elevationDegrees(), chosen.flightTicks(), c.minorObstructions());
         return new Exact(plan, c.status(), warning.length() == 0 ? null : warning.toString());
     }
 
@@ -131,10 +135,14 @@ public final class TargetService {
         }
         boolean high = chosen.solution().branch() == FiringSolution.Branch.HIGH;
         String clear = chosen.clearance().status() == Clearance.Status.CLEAR ? "clear of known ground" : "no terrain data on the path";
+        if (chosen.clearance().minorObstructions() > 0) {
+            clear += String.format(Locale.ROOT, " (through %d light obstruction(s))", chosen.clearance().minorObstructions());
+        }
         String warning = r.status() == SolveResult.Status.MAY_BE_OOR ? ", MAY BE OOR" : "";
         return new Plan(true, String.format(Locale.ROOT, "%s: %s arc, elevation %.2f, %s%s", d.message(), chosen.solution().branch(),
             chosen.solution().elevationDegrees(), clear, warning), x, d.y(), z, high,
-            r.bearingDegrees(), chosen.solution().elevationDegrees(), chosen.solution().flightTicks());
+            r.bearingDegrees(), chosen.solution().elevationDegrees(), chosen.solution().flightTicks(),
+            chosen.clearance().minorObstructions());
     }
 
     /** The real surface where the chunk is loaded, otherwise the Coordinator's record. Ceiling dimensions use the record only. */
@@ -147,5 +155,5 @@ public final class TargetService {
         };
     }
 
-    private static Plan no(String message) { return new Plan(false, message, 0, 0, 0, false, 0, 0, Double.NaN); }
+    private static Plan no(String message) { return new Plan(false, message, 0, 0, 0, false, 0, 0, Double.NaN, 0); }
 }

@@ -30,7 +30,7 @@ Written and unit-tested (pure core and file handling), **not compiled through Lo
 - **Rules kept:** a card grants nothing; the player must be authorized on the Coordinator, each cannon must be registered on it with the same generation (a rebuilt cannon is skipped and reported), and every order goes through the normal rotation checks. Skipped entries are listed.
 - **Timing (patch 0020):** `fire confirm` hands the cannons to `VolleyService` with the card's timing (see docs/REVISIONS.md). Aim-only use is unchanged and ignores timing.
 - **No crafting recipe yet:** the roadmap gives none, and recipes are not to be invented silently. The card is creative-menu only until you give one.
-- **Not built:** a screen for cards, the paper look, a Coordinator tab, volleys (M12).
+- **Not built:** a screen for cards, the paper look, a Coordinator tab.
 
 ## Manual checklist
 Nothing to check in game yet. Build, and run `sh tools/run-core-tests.sh` (it now includes `Punch cards`).

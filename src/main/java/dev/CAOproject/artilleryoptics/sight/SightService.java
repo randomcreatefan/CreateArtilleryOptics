@@ -18,9 +18,14 @@ import dev.CAOproject.artilleryoptics.sim.ProbeFlight;
 import dev.CAOproject.artilleryoptics.sim.ProbeObservation;
 import dev.CAOproject.artilleryoptics.sim.ProbeSalvoManager;
 import dev.CAOproject.artilleryoptics.sim.Vec3d;
+import dev.CAOproject.artilleryoptics.recon.SphereObservation;
+import dev.CAOproject.artilleryoptics.recon.TerrainMap;
+import dev.CAOproject.artilleryoptics.recon.mc.ReconService;
+import dev.CAOproject.artilleryoptics.solution.Clearance;
 import dev.CAOproject.artilleryoptics.solution.FiringSolver;
 import dev.CAOproject.artilleryoptics.solution.SolutionFormat;
 import dev.CAOproject.artilleryoptics.solution.SolveResult;
+import dev.CAOproject.artilleryoptics.solution.TerrainMapHeights;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -308,7 +313,21 @@ public final class SightService {
                 CbcBridge.Snapshot s = outcome.snapshot();
                 SolveResult result = FiringSolver.solve(s.input().ballisticProfile(), s.input().chargePowerAsLaunchSpeed(),
                     s.minElevationDegrees(), s.maxElevationDegrees(), s.maxScatterDegrees(), s.input().muzzlePosition(), new Vec3d(x, y, z));
-                lines = SolutionFormat.compact(result);
+                lines = new ArrayList<>(SolutionFormat.compact(result));
+                if (!result.solutions().isEmpty()) {
+                    // The linked cannon's own probes are the known ground on the path: the same merged map the client draws on its
+                    // radar, built from this cannon's observations (LIVE and STALE; the store keeps at most 5 minutes of them).
+                    // Unknown columns never block, so with no probes on the path no line is added and the reply is as before.
+                    TerrainMap probed = new TerrainMap();
+                    for (SphereObservation o : ReconService.store().observations(s.input().mountKey())) probed.add(o);
+                    List<Clearance.Checked> checked = Clearance.checkAll(s.input().ballisticProfile(),
+                        s.input().chargePowerAsLaunchSpeed(), s.input().muzzlePosition(), result, new TerrainMapHeights(probed));
+                    String verdict = Clearance.summary(checked);
+                    if (verdict != null) {
+                        int at = lines.get(lines.size() - 1).equals("ESTIMATED") ? lines.size() - 1 : lines.size();
+                        lines.add(at, verdict); // ESTIMATED stays the last line
+                    }
+                }
             }
         }
         PacketByteBuf buf = PacketByteBufs.create();

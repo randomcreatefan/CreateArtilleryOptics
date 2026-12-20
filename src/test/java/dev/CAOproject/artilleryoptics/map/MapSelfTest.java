@@ -107,7 +107,11 @@ public final class MapSelfTest {
 
     private static void testLayersAndPick() {
         MapView v = view();
-        for (MapView.Layer layer : MapView.Layer.values()) check(v.layerOn(layer), layer + " starts on");
+        for (MapView.Layer layer : MapView.Layer.values()) {
+            check(v.layerOn(layer) == (layer != MapView.Layer.DEPLOYMENTS), layer + " default: every layer on except the Spotter deployments");
+        }
+        check(v.toggle(MapView.Layer.DEPLOYMENTS) && v.layerOn(MapView.Layer.DEPLOYMENTS), "deployments can be turned on");
+        check(!v.toggle(MapView.Layer.DEPLOYMENTS) && !v.layerOn(MapView.Layer.DEPLOYMENTS), "and back off");
         check(!v.toggle(MapView.Layer.RANGES) && !v.layerOn(MapView.Layer.RANGES) && v.layerOn(MapView.Layer.CANNONS), "layers toggle independently");
         check(v.toggle(MapView.Layer.RANGES) && v.layerOn(MapView.Layer.RANGES), "and back on");
         check(v.selected() == -1, "nothing selected");
