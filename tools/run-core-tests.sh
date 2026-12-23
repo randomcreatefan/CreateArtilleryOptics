@@ -27,7 +27,7 @@ for part in sim designator recon bands identity coordinator history map spotter 
 done
 javac --release 17 -d "$OUT" "@$LIST"
 JAVA="$(dirname "$(readlink -f "$(command -v javac)")")/java"
-for test in sim.SimulationSelfTest designator.DesignatorSelfTest recon.ReconSelfTest recon.RadarSelfTest bands.BandSelfTest identity.IdentitySelfTest coordinator.CoordinatorSelfTest coordinator.TargetDesignationSelfTest coordinator.PendingAcceptsSelfTest history.HistorySelfTest map.MapSelfTest spotter.SpotterSelfTest solution.SolutionSelfTest solution.ClearanceSelfTest punchcard.PunchCardSelfTest volley.VolleySelfTest reference.ReferenceSelfTest rotation.RotationSelfTest hud.ElevationScaleSelfTest hud.DialGeometrySelfTest hud.ReticleSelfTest hud.OverlayModelSelfTest hud.SliceSelfTest hud.OverlayInputSelfTest hud.ScopeSelfTest; do
+for test in sim.SimulationSelfTest designator.DesignatorSelfTest recon.ReconSelfTest recon.RadarSelfTest bands.BandSelfTest identity.IdentitySelfTest coordinator.CoordinatorSelfTest coordinator.TargetDesignationSelfTest coordinator.PendingAcceptsSelfTest history.HistorySelfTest map.MapSelfTest spotter.SpotterSelfTest solution.SolutionSelfTest solution.ClearanceSelfTest recon.SiteSurveySelfTest punchcard.PunchCardSelfTest volley.VolleySelfTest reference.ReferenceSelfTest rotation.RotationSelfTest hud.ElevationScaleSelfTest hud.DialGeometrySelfTest hud.ReticleSelfTest hud.OverlayModelSelfTest hud.SliceSelfTest hud.OverlayInputSelfTest hud.ScopeSelfTest; do
   file="$SRC/test/java/dev/CAOproject/artilleryoptics/$(echo "$test" | tr . /).java"
   if [ -f "$file" ]; then
     "$JAVA" -cp "$OUT" "dev.CAOproject.artilleryoptics.$test"

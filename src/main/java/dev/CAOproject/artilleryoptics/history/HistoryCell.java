@@ -58,6 +58,8 @@ public final class HistoryCell {
         public long lastConfirmedTick() { return lastConfirmedTick; }
         void dropUndo() { undo = null; }
         void corroborate(long tick) { corroborations++; lastConfirmedTick = Math.max(lastConfirmedTick, tick); }
+        /** A site survey folded more changes into this (latest, SITE) version instead of making a new one. */
+        void amended(long tick) { lastConfirmedTick = Math.max(lastConfirmedTick, tick); }
     }
 
     private final int cellX;

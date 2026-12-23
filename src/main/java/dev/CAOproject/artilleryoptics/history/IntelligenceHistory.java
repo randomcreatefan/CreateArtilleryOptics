@@ -24,6 +24,9 @@ import dev.CAOproject.artilleryoptics.recon.GridCodec;
  * current version (a counter and a timestamp, no new version);</li>
  * <li>a changed version whose provenance differs from the previous version's is flagged as a discrepancy; nothing is overwritten
  * silently and every version keeps its provenance and source;</li>
+ * <li>site survey (provenance SITE) changes are folded into the latest version when that is already a SITE one, keeping the
+ * reverse diff back to what was there before the first survey change: a base that is being built on and surveyed continuously
+ * would otherwise use up the retained versions in minutes and push probe and Spotter versions out;</li>
  * <li>retention: {@link #MAX_VERSIONS} versions per cell and {@link #MAX_CELLS} cells; beyond that the oldest version of a cell,
  * or the least recently touched cell, is dropped.</li>
  * </ul>
@@ -33,7 +36,8 @@ public final class IntelligenceHistory {
     public static final int MAX_VERSIONS = 5;
     public static final int MAX_CELLS = 200;
 
-    public enum Kind { NEW_CELL, NEW_VERSION, CORROBORATED, NOTHING }
+    /** AMENDED: a site survey changed the cell but the latest version is already a SITE one, so it was updated in place (no new version). */
+    public enum Kind { NEW_CELL, NEW_VERSION, CORROBORATED, NOTHING, AMENDED }
 
     public record Update(int cellX, int cellZ, Kind kind, int version, int changed, int refined, boolean discrepancy) {}
 
@@ -127,6 +131,15 @@ public final class IntelligenceHistory {
             if (agreed == 0) return new Update(cx, cz, Kind.NOTHING, cell.latestVersion().number(), 0, 0, false);
             cell.latestVersion().corroborate(observation.tick());
             return new Update(cx, cz, Kind.CORROBORATED, cell.latestVersion().number(), 0, 0, false);
+        }
+        if (observation.provenance() == Provenance.SITE && cell.latestVersion().provenance() == Provenance.SITE) {
+            HistoryCell.Version top = cell.latestVersion();
+            for (Map.Entry<Integer, Integer> e : undo.entrySet()) {
+                cell.latest().put(e.getKey(), merge(e.getValue(), incoming.get(e.getKey())));
+                if (top.undo() != null) top.undo().putIfAbsent(e.getKey(), e.getValue()); // the value before the first survey change stays recoverable
+            }
+            top.amended(observation.tick());
+            return new Update(cx, cz, Kind.AMENDED, top.number(), changed, refined, false);
         }
         for (Map.Entry<Integer, Integer> e : undo.entrySet()) cell.latest().put(e.getKey(), merge(e.getValue(), incoming.get(e.getKey())));
         boolean discrepancy = changed > 0 && cell.latestVersion().provenance() != observation.provenance();

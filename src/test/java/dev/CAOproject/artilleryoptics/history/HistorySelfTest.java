@@ -5,6 +5,7 @@ package dev.CAOproject.artilleryoptics.history;
 import java.util.List;
 
 import dev.CAOproject.artilleryoptics.recon.ColumnGrid;
+import dev.CAOproject.artilleryoptics.recon.GridCodec;
 
 public final class HistorySelfTest {
     private HistorySelfTest() {}
@@ -27,6 +28,7 @@ public final class HistorySelfTest {
         testReverseDiffsAndCompare();
         testRetention();
         testCellBoundaries();
+        testSiteSurveyAmends();
         System.out.println("Intelligence history: all self-tests passed.");
     }
 
@@ -127,5 +129,29 @@ public final class HistorySelfTest {
 
     private static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError("FAILED: " + message);
+    }
+
+    private static void testSiteSurveyAmends() {
+        IntelligenceHistory h = new IntelligenceHistory();
+        h.record(one(5, 5, 70, 10, Provenance.PROBE));
+        IntelligenceHistory.Update first = h.record(one(5, 5, 72, 20, Provenance.SITE)).get(0);
+        check(first.kind() == IntelligenceHistory.Kind.NEW_VERSION && first.version() == 2 && first.discrepancy(), "the first survey change over probe data is a flagged new version");
+        IntelligenceHistory.Update again = h.record(one(5, 5, 74, 30, Provenance.SITE)).get(0);
+        check(again.kind() == IntelligenceHistory.Kind.AMENDED && again.version() == 2, "a later survey change folds into the same SITE version");
+        HistoryCell cell = h.cell(0, 0);
+        check(cell.versions().size() == 2, "no extra version was made");
+        int index = IntelligenceHistory.localIndex(5, 5);
+        check(cell.latest().get(index) == GridCodec.encode(74), "the latest column is the newest survey reading");
+        check(cell.reconstruct(1).get(index) == GridCodec.encode(70), "version 1 still reads the probe value, not the first survey value");
+        h.record(one(6, 5, 80, 40, Provenance.SITE));
+        check(!cell.reconstruct(1).containsKey(IntelligenceHistory.localIndex(6, 5)), "a column first seen by the survey is absent again in version 1");
+        check(h.record(one(5, 5, 74, 50, Provenance.SITE)).get(0).kind() == IntelligenceHistory.Kind.CORROBORATED, "an unchanged survey only corroborates");
+        for (int i = 0; i < 40; i++) h.record(one(5, 5, 80 + i, 100 + i, Provenance.SITE));
+        check(cell.versions().size() == 2, "forty more building changes still use no more versions");
+        IntelligenceHistory.Update probe = h.record(one(5, 5, 60, 500, Provenance.PROBE)).get(0);
+        check(probe.kind() == IntelligenceHistory.Kind.NEW_VERSION && cell.versions().size() == 3, "a probe after the survey is a normal new version");
+        IntelligenceHistory fresh = new IntelligenceHistory();
+        check(fresh.record(one(1, 1, 64, 1, Provenance.SITE)).get(0).kind() == IntelligenceHistory.Kind.NEW_CELL, "the survey can start a cell");
+        check(fresh.record(one(1, 1, 66, 2, Provenance.SITE)).get(0).kind() == IntelligenceHistory.Kind.AMENDED, "and amends it in place");
     }
 }

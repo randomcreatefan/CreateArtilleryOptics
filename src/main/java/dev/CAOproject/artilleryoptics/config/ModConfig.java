@@ -15,7 +15,8 @@ public final class ModConfig {
           "recon": {"enabled": true},
           "reference": {"shell": "createbigcannons:he_shell", "charges": 4, "power_per_charge": 2.0, "speed_override": 0.0},
           "rotation": {"mode": "RATE_LIMITED", "yaw_degrees_per_second": 10.0, "pitch_degrees_per_second": 10.0, "require_kinetic_power": false},
-          "volley": {"abort_policy": "SKIP_FAILED"}
+          "volley": {"abort_policy": "SKIP_FAILED"},
+          "survey": {"enabled": true, "max_radius": 160.0, "chunks_per_tick": 1, "pause_seconds": 10.0}
         }
         """;
 

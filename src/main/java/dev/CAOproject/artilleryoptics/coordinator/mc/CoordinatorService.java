@@ -46,6 +46,7 @@ public final class CoordinatorService {
         RotationService.register();
         RemoteFire.register();
         VolleyService.register();
+        dev.CAOproject.artilleryoptics.history.mc.SiteSurveyService.register();
         RadarIntelService.register();
     }
 
